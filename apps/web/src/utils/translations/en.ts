@@ -30,6 +30,7 @@ export const en = {
       users: "Users",
       roles: "Roles",
       settings: "Settings",
+      profile: "Profile",
     },
     section: {
       manage: "Manage",
@@ -411,6 +412,29 @@ export const en = {
     },
     unassigned: "Unassigned",
   },
+  profile: {
+    editProfile: "Edit profile",
+    title: "Edit profile",
+    details: "Profile",
+    name: "Name",
+    email: "Email",
+    role: "Role",
+    loading: "Loading profile…",
+    error: "Could not load your profile.",
+    retry: "Try again",
+    save: "Save changes",
+    saveSuccess: "Profile updated",
+    saveFailed: "Failed to update profile",
+    nameMax: "Name must be at most 100 characters.",
+    password: {
+      title: "Change password",
+      current: "Current password",
+      new: "New password",
+      submit: "Update password",
+      success: "Password updated",
+      failed: "Failed to update password",
+    },
+  },
   settings: {
     title: "Settings",
     theme: {
@@ -427,14 +451,6 @@ export const en = {
     currency: {
       title: "Currency",
       sampleLabel: "Sample amount",
-    },
-    password: {
-      title: "Change password",
-      current: "Current password",
-      new: "New password",
-      submit: "Update password",
-      success: "Password updated",
-      failed: "Failed to update password",
     },
   },
   error: {

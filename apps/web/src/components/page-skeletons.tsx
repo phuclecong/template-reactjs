@@ -196,7 +196,44 @@ export function TablePageSkeleton({
   )
 }
 
-/** Form-shaped skeleton for the Settings route chunk. */
+/**
+ * Profile body shape: one section heading plus the editable name input and the
+ * two read-only value rows. The page renders this while the profile read loads,
+ * so the independent password section below stays available.
+ */
+export function ProfileSectionSkeleton() {
+  const { t } = useTranslation()
+
+  return (
+    <>
+      <div className="flex flex-col gap-4" aria-hidden="true">
+        <Bar height={20} width={96} />
+        {[0, 1, 2].map((row) => (
+          <div key={row} className="flex flex-col gap-1">
+            <Bar height={16} width={64} />
+            <Bar height={20} width={240} />
+          </div>
+        ))}
+      </div>
+      <LoadingAnnouncement label={t("profile.loading")} />
+    </>
+  )
+}
+
+/**
+ * `/profile` route fallback: the page heading plus the profile section shape,
+ * matching the resolved page's wrapper and heading.
+ */
+export function ProfilePageSkeleton() {
+  return (
+    <div className="flex max-w-lg flex-col gap-8 p-6 text-sm">
+      <Bar height={28} width={128} />
+      <ProfileSectionSkeleton />
+    </div>
+  )
+}
+
+/** Settings shape: a page heading and the three preference sections. */
 export function SettingsPageSkeleton() {
   const { t } = useTranslation()
 
@@ -213,13 +250,6 @@ export function SettingsPageSkeleton() {
           </div>
         </div>
       ))}
-      <div className="flex flex-col gap-2" aria-hidden="true">
-        <Bar height={20} width={144} />
-        <Skeleton className="h-8 w-full" />
-        <Skeleton className="h-8 w-full" />
-        <Skeleton className="h-8 w-full" />
-        <Bar height={32} width={144} />
-      </div>
       <LoadingAnnouncement label={t("common.loading")} />
     </div>
   )

@@ -99,6 +99,17 @@ export async function ensureAuthUser(): Promise<SessionUser | null> {
   return inMemoryUser
 }
 
+/**
+ * Replaces the cached session User after a self-service profile change. The
+ * fresh projection never mutates the previous object, and the access token is
+ * preserved untouched; the persisted session is rewritten so a reload keeps the
+ * new identity without re-authenticating.
+ */
+export function updateSessionUser(user: PublicUser): void {
+  inMemoryUser = toSessionUser(user)
+  if (inMemoryToken) writePersistedSession(inMemoryToken, inMemoryUser)
+}
+
 function isAuthResponse(body: unknown): body is {
   accessToken: string
   user: PublicUser

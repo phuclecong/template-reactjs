@@ -30,6 +30,9 @@ export interface PublicUser {
   roleId: string
   role: RoleSummary
   createdAt: string
+  updatedAt: string
+  createdBy: string | null
+  updatedBy: string | null
 }
 
 export interface AuthResponseBody {
@@ -56,6 +59,11 @@ export function toPublicUser(user: UserEntity): PublicUser {
         // fallback keeps an unknown reference from turning a read into a 500.
         { id: user.roleId, title: user.roleId, status: "active" },
     createdAt: user.createdAt,
+    // The contract requires these fields on every User response; legacy and
+    // seeded records predate them, so fall back rather than weaken the shape.
+    updatedAt: user.updatedAt ?? user.createdAt,
+    createdBy: user.createdBy ?? null,
+    updatedBy: user.updatedBy ?? null,
   }
 }
 

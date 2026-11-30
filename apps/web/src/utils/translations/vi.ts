@@ -29,6 +29,7 @@ export const vi: Translation = {
       users: "Người dùng",
       roles: "Vai trò",
       settings: "Cài đặt",
+      profile: "Hồ sơ",
     },
     section: {
       manage: "Quản lý",
@@ -412,6 +413,29 @@ export const vi: Translation = {
     },
     unassigned: "Chưa giao",
   },
+  profile: {
+    editProfile: "Chỉnh sửa hồ sơ",
+    title: "Chỉnh sửa hồ sơ",
+    details: "Hồ sơ",
+    name: "Tên",
+    email: "Email",
+    role: "Vai trò",
+    loading: "Đang tải hồ sơ…",
+    error: "Không thể tải hồ sơ của bạn.",
+    retry: "Thử lại",
+    save: "Lưu thay đổi",
+    saveSuccess: "Đã cập nhật hồ sơ",
+    saveFailed: "Không thể cập nhật hồ sơ",
+    nameMax: "Tên tối đa 100 ký tự.",
+    password: {
+      title: "Đổi mật khẩu",
+      current: "Mật khẩu hiện tại",
+      new: "Mật khẩu mới",
+      submit: "Cập nhật mật khẩu",
+      success: "Đã cập nhật mật khẩu",
+      failed: "Không thể cập nhật mật khẩu",
+    },
+  },
   settings: {
     title: "Cài đặt",
     theme: {
@@ -428,14 +452,6 @@ export const vi: Translation = {
     currency: {
       title: "Tiền tệ",
       sampleLabel: "Số tiền mẫu",
-    },
-    password: {
-      title: "Đổi mật khẩu",
-      current: "Mật khẩu hiện tại",
-      new: "Mật khẩu mới",
-      submit: "Cập nhật mật khẩu",
-      success: "Đã cập nhật mật khẩu",
-      failed: "Không thể cập nhật mật khẩu",
     },
   },
   error: {

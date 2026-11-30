@@ -367,11 +367,20 @@ describe("tasks", () => {
     const { accessToken } = await login("member@example.com", "memberpass")
     const res = await api("/api/tasks", { token: accessToken })
     expect(res.status).toBe(200)
-    const list = (await res.json()) as Array<{ title: string; status: string }>
+    const list = (await res.json()) as Array<{
+      title: string
+      status: string
+      createdBy: string | null
+      updatedBy: string | null
+    }>
     expect(list.length).toBe(150)
     expect(list.map((task) => task.title)).toContain(
       "Author the OpenAPI contract"
     )
+
+    // Task reads satisfy the contract's required audit fields.
+    expect(list[0]).toHaveProperty("createdBy", null)
+    expect(list[0]).toHaveProperty("updatedBy", null)
   })
 
   it("filters, sorts, and paginates tasks via query params", async () => {
@@ -1017,6 +1026,8 @@ interface RoleRow {
   status: "active" | "inactive"
   createdAt: string
   updatedAt: string
+  createdBy: string | null
+  updatedBy: string | null
 }
 
 describe("roles", () => {
@@ -1371,6 +1382,10 @@ describe("roles", () => {
     })
     expect(typeof role.createdAt).toBe("string")
     expect(typeof role.updatedAt).toBe("string")
+
+    // Role reads satisfy the contract's required audit fields.
+    expect(role.createdBy).toBeNull()
+    expect(role.updatedBy).toBeNull()
   })
 
   it("requires auth to read a role detail (401)", async () => {
@@ -2566,5 +2581,165 @@ describe("task import", () => {
     } finally {
       unsubscribe()
     }
+  })
+})
+
+describe("current user profile", () => {
+  it("returns the authenticated caller without exposing a password", async () => {
+    const { accessToken } = await login("member@example.com", "memberpass")
+
+    const res = await api("/api/users/me", { token: accessToken })
+    expect(res.status).toBe(200)
+
+    const profile = (await res.json()) as Record<string, unknown> & {
+      role: { id: string; title: string; status: string }
+    }
+    expect(profile).toMatchObject({
+      id: "usr_member",
+      name: "Mia Member",
+      email: "member@example.com",
+      roleId: "rol_member",
+      role: { id: "rol_member", title: "Member", status: "active" },
+    })
+    expect(profile).not.toHaveProperty("password")
+    expect(JSON.stringify(profile)).not.toContain("memberpass")
+
+    // The response satisfies the contract's required audit fields.
+    expect(typeof profile.updatedAt).toBe("string")
+    expect(new Date(profile.updatedAt as string).toISOString()).toBe(
+      profile.updatedAt
+    )
+    expect(profile.createdBy).toBeNull()
+    expect(profile.updatedBy).toBeNull()
+  })
+
+  it("resolves the caller from the bearer token", async () => {
+    const member = await login("member@example.com", "memberpass")
+    const admin = await login("admin@example.com", "adminpass")
+
+    const memberRes = await api("/api/users/me", {
+      token: member.accessToken,
+    })
+    const adminRes = await api("/api/users/me", { token: admin.accessToken })
+
+    expect(memberRes.status).toBe(200)
+    expect(adminRes.status).toBe(200)
+    const memberProfile = (await memberRes.json()) as { id: string }
+    const adminProfile = (await adminRes.json()) as { id: string }
+    expect(memberProfile.id).toBe("usr_member")
+    expect(adminProfile.id).toBe("usr_admin")
+  })
+
+  it("rejects a missing token with 401", async () => {
+    const res = await api("/api/users/me")
+    expect(res.status).toBe(401)
+    expect(await res.text()).not.toContain("memberpass")
+  })
+
+  it("rejects an invalid token with 401", async () => {
+    const res = await api("/api/users/me", { token: "not-a-valid-token" })
+    expect(res.status).toBe(401)
+    expect(await res.text()).not.toContain("memberpass")
+  })
+
+  it("updates the caller's name, trimming it, and the read reflects it", async () => {
+    const { accessToken } = await login("member@example.com", "memberpass")
+
+    const before = (await (
+      await api("/api/users/me", { token: accessToken })
+    ).json()) as { updatedAt: string }
+
+    const res = await api("/api/users/me", {
+      method: "PATCH",
+      token: accessToken,
+      body: { name: "  Mia Updated  " },
+    })
+    expect(res.status).toBe(200)
+
+    const updated = (await res.json()) as {
+      name: string
+      updatedAt: string
+      createdBy: string | null
+      updatedBy: string | null
+    }
+    expect(updated.name).toBe("Mia Updated")
+    expect(JSON.stringify(updated)).not.toContain("memberpass")
+
+    // The write records the caller as the last updater and refreshes updatedAt.
+    expect(updated.updatedBy).toBe("usr_member")
+    expect(updated.createdBy).toBeNull()
+    expect(typeof updated.updatedAt).toBe("string")
+    expect(new Date(updated.updatedAt).toISOString()).toBe(updated.updatedAt)
+    expect(Date.parse(updated.updatedAt)).toBeGreaterThanOrEqual(
+      Date.parse(before.updatedAt)
+    )
+
+    const read = await api("/api/users/me", { token: accessToken })
+    expect(read.status).toBe(200)
+    expect(((await read.json()) as { name: string }).name).toBe("Mia Updated")
+  })
+
+  it("rejects empty, whitespace-only and over-length names with 400", async () => {
+    const { accessToken } = await login("member@example.com", "memberpass")
+
+    for (const name of ["", "   ", "a".repeat(101)]) {
+      const res = await api("/api/users/me", {
+        method: "PATCH",
+        token: accessToken,
+        body: { name },
+      })
+      expect(res.status, `name=${JSON.stringify(name)}`).toBe(400)
+      expect(await res.text()).not.toContain("memberpass")
+    }
+  })
+
+  it("rejects a non-string name with 400", async () => {
+    const { accessToken } = await login("member@example.com", "memberpass")
+
+    const res = await api("/api/users/me", {
+      method: "PATCH",
+      token: accessToken,
+      body: { name: 42 },
+    })
+    expect(res.status).toBe(400)
+  })
+
+  it("rejects a missing or invalid token with 401", async () => {
+    const missing = await api("/api/users/me", {
+      method: "PATCH",
+      body: { name: "No Session" },
+    })
+    const invalid = await api("/api/users/me", {
+      method: "PATCH",
+      token: "not-a-valid-token",
+      body: { name: "Bad Token" },
+    })
+
+    expect(missing.status).toBe(401)
+    expect(invalid.status).toBe(401)
+    expect(await missing.text()).not.toContain("memberpass")
+    expect(await invalid.text()).not.toContain("memberpass")
+  })
+
+  it("keeps the account usable after a name change", async () => {
+    const { accessToken } = await login("member@example.com", "memberpass")
+    const res = await api("/api/users/me", {
+      method: "PATCH",
+      token: accessToken,
+      body: { name: "Renamed Member" },
+    })
+    expect(res.status).toBe(200)
+
+    const relogin = await api("/api/auth/login", {
+      method: "POST",
+      body: { email: "member@example.com", password: "memberpass" },
+    })
+    expect(relogin.status).toBe(200)
+    const body = (await relogin.json()) as {
+      user: { name: string }
+      accessToken: string
+    }
+    expect(body.user.name).toBe("Renamed Member")
+    expect(JSON.stringify(body)).not.toContain("memberpass")
   })
 })

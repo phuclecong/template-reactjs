@@ -6,6 +6,7 @@ import { ThemeProvider } from "@/components/theme-provider"
 import {
   AuthPageSkeleton,
   DashboardPageSkeleton,
+  ProfilePageSkeleton,
   SettingsPageSkeleton,
   TablePageSkeleton,
 } from "@/components/page-skeletons"
@@ -105,6 +106,15 @@ export function App() {
                     <LazyRoute
                       path="/settings"
                       fallback={<SettingsPageSkeleton />}
+                    />
+                  }
+                />
+                <Route
+                  path="/profile"
+                  element={
+                    <LazyRoute
+                      path="/profile"
+                      fallback={<ProfilePageSkeleton />}
                     />
                   }
                 />

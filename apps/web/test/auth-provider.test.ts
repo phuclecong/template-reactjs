@@ -1,4 +1,6 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { PublicUser } from "@workspace/api/service"
 
 const { login, register } = vi.hoisted(() => ({
   login: vi.fn(),
@@ -12,6 +14,7 @@ import {
   getAuthToken,
   getAuthUser,
   resetAuthState,
+  updateSessionUser,
 } from "@/providers/auth-provider"
 
 beforeEach(() => {
@@ -22,6 +25,21 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals()
 })
+
+function profileUser(overrides: Partial<PublicUser> = {}): PublicUser {
+  return {
+    id: "usr_1",
+    name: "Ada Admin",
+    email: "admin@example.com",
+    roleId: "rol_admin",
+    role: { id: "rol_admin", title: "Administrator", status: "active" },
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    createdBy: null,
+    updatedBy: null,
+    ...overrides,
+  }
+}
 
 function authBody(overrides: Record<string, unknown> = {}) {
   return {
@@ -113,6 +131,45 @@ describe("authProvider", () => {
     const identity = await authProvider.getIdentity?.()
 
     expect(identity).toMatchObject({ id: "usr_1", roleId: "rol_admin" })
+  })
+
+  it("updateSessionUser replaces the cached user with a fresh object", async () => {
+    login.mockResolvedValue({ status: 200, body: authBody() })
+    await authProvider.login({ email: "a@b.c", password: "x" })
+    const before = getAuthUser()
+
+    updateSessionUser(profileUser({ name: "Ada Renamed" }))
+
+    const after = getAuthUser()
+    expect(after).not.toBe(before)
+    expect(after?.name).toBe("Ada Renamed")
+    expect(after?.roleId).toBe("rol_admin")
+  })
+
+  it("updateSessionUser rewrites the persisted session but keeps the token", async () => {
+    login.mockResolvedValue({ status: 200, body: authBody() })
+    await authProvider.login({ email: "a@b.c", password: "x" })
+
+    updateSessionUser(profileUser({ name: "Ada Renamed" }))
+
+    expect(getAuthToken()).toBe("mock.access")
+    const persisted = JSON.parse(
+      sessionStorage.getItem("auth.session") ?? "null"
+    ) as { token: string; user: { name: string } }
+    expect(persisted.token).toBe("mock.access")
+    expect(persisted.user.name).toBe("Ada Renamed")
+  })
+
+  it("logout still clears everything after updateSessionUser", async () => {
+    login.mockResolvedValue({ status: 200, body: authBody() })
+    await authProvider.login({ email: "a@b.c", password: "x" })
+    updateSessionUser(profileUser({ name: "Ada Renamed" }))
+
+    await authProvider.logout(undefined)
+
+    expect(getAuthToken()).toBeNull()
+    expect(getAuthUser()).toBeNull()
+    expect(sessionStorage.getItem("auth.session")).toBeNull()
   })
 
   it("register creates an account and stores the session", async () => {

@@ -117,7 +117,22 @@ function compareTaskValues(
 
 /** Normalizes legacy date-only Due dates before returning a Task. */
 function toPublicTask(task: TaskEntity): TaskEntity {
-  return { ...task, dueDate: normalizeStoredDueDate(task.dueDate) }
+  return {
+    ...task,
+    dueDate: normalizeStoredDueDate(task.dueDate),
+    // The contract requires the audit fields; stored rows may predate them.
+    createdBy: task.createdBy ?? null,
+    updatedBy: task.updatedBy ?? null,
+  }
+}
+
+/** Projects a Role with the nullable Audit defaults the contract requires. */
+function toPublicRole(role: RoleEntity): RoleEntity {
+  return {
+    ...role,
+    createdBy: role.createdBy ?? null,
+    updatedBy: role.updatedBy ?? null,
+  }
 }
 
 const sortableUserFields = ["name", "email", "roleId", "createdAt"] as const
@@ -527,7 +542,7 @@ function listRoles(request: Request): Response {
 
   const total = items.length
   const page = end === undefined ? items : items.slice(start, end)
-  return HttpResponse.json(page as JsonBodyType, {
+  return HttpResponse.json(page.map(toPublicRole) as JsonBodyType, {
     status: 200,
     headers: { "x-total-count": String(total) },
   })
@@ -540,7 +555,7 @@ function getRole(request: Request, id: string | undefined): Response {
   }
   const role = id ? roles.findFirst((query) => query.where({ id })) : undefined
   if (!role) return fail("not_found", "Role not found.", 404)
-  return ok(role)
+  return ok(toPublicRole(role))
 }
 
 const ROLE_TITLE_MAX = 100
@@ -654,7 +669,7 @@ async function createRole(request: Request): Promise<Response> {
     createdAt: timestamp,
     updatedAt: timestamp,
   })
-  return ok(role, 201)
+  return ok(toPublicRole(role), 201)
 }
 
 async function updateRole(
@@ -730,7 +745,7 @@ async function updateRole(
     },
     strict: true,
   })
-  return ok(updated)
+  return ok(toPublicRole(updated))
 }
 
 function deleteRole(request: Request, id: string | undefined): Response {
@@ -1205,6 +1220,41 @@ export const dataHandlers = [
   }),
 
   // ---- users ----
+  http.get("*/api/users/me", ({ request }) => {
+    const caller = getAuthUser(request)
+    if (!caller) return fail("unauthorized", "Authentication required.", 401)
+    return ok(toPublicUser(caller))
+  }),
+
+  http.patch("*/api/users/me", async ({ request }) => {
+    const caller = getAuthUser(request)
+    if (!caller) return fail("unauthorized", "Authentication required.", 401)
+
+    const body = await readJson(request)
+    const name = body?.name
+    if (typeof name !== "string") {
+      return fail("invalid_request", "A name is required.", 400)
+    }
+    const trimmed = name.trim()
+    if (trimmed.length === 0 || trimmed.length > 100) {
+      return fail(
+        "invalid_request",
+        "The name must be between 1 and 100 characters.",
+        400
+      )
+    }
+
+    const updated = await users.update(caller, {
+      data(draft) {
+        draft.name = trimmed
+        draft.updatedAt = new Date().toISOString()
+        draft.updatedBy = caller.id
+      },
+      strict: true,
+    })
+    return ok(toPublicUser(updated))
+  }),
+
   http.get("*/api/users", ({ request }) => listUsers(request)),
 
   http.patch("*/api/users/:id/role", async ({ request, params }) => {
@@ -1422,6 +1472,10 @@ export const dataHandlers = [
     await users.update(actor, {
       data(draft) {
         draft.password = newPassword
+        // The contract documents the User as the last updater of its own
+        // credential, so the password write refreshes the Audit fields too.
+        draft.updatedAt = new Date().toISOString()
+        draft.updatedBy = actor.id
       },
       strict: true,
     })
