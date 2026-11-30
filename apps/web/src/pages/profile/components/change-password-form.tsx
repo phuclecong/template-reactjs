@@ -1,4 +1,5 @@
 import { useMemo } from "react"
+import type { components } from "@workspace/api/contract"
 import { useTranslation } from "react-i18next"
 import { useCustomMutation, type HttpError } from "@refinedev/core"
 import { Controller, useForm } from "react-hook-form"
@@ -10,7 +11,7 @@ import { Input } from "@workspace/ui/components/input"
 import { apiUrl } from "@/utils/api-url"
 import { describeError } from "@/utils/http-error"
 
-type PasswordPayload = { currentPassword: string; newPassword: string }
+type PasswordPayload = components["schemas"]["PasswordUpdateRequest"]
 
 export function ChangePasswordForm() {
   const { t } = useTranslation()

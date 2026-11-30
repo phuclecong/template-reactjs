@@ -27,6 +27,10 @@ export const roleRecordSchema = z.object({
   status: roleStatusSchema,
   createdAt: z.string().datetime({ offset: true }),
   updatedAt: z.string().datetime({ offset: true }),
+  // Audit fields are optional on stored records so legacy/seeded rows remain
+  // valid; reads project the nullable defaults the contract requires.
+  createdBy: z.string().nullable().optional(),
+  updatedBy: z.string().nullable().optional(),
 })
 
 /** The Role identity and display summary embedded in a User response. */
@@ -44,6 +48,11 @@ export const userRecordSchema = z.object({
   roleId: z.string(),
   password: z.string(),
   createdAt: z.string(),
+  // Optional while stored so seeded/legacy records stay valid; responses fall
+  // back to `createdAt` and to null for the Audit actor fields.
+  updatedAt: z.string().optional(),
+  createdBy: z.string().nullable().optional(),
+  updatedBy: z.string().nullable().optional(),
 })
 
 /**
@@ -79,6 +88,9 @@ export const taskRecordSchema = z.object({
   dueDate: dueDateSchema,
   createdAt: z.string(),
   updatedAt: z.string(),
+  // Optional while stored; reads project the nullable defaults.
+  createdBy: z.string().nullable().optional(),
+  updatedBy: z.string().nullable().optional(),
 })
 
 export type UserRecord = z.infer<typeof userRecordSchema>

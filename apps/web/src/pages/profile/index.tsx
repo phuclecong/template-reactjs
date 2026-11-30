@@ -1,4 +1,5 @@
 import { useMemo } from "react"
+import type { components } from "@workspace/api/contract"
 import type { PublicUser } from "@workspace/api/service"
 import {
   useCustomMutation,
@@ -7,7 +8,7 @@ import {
 } from "@refinedev/core"
 import { useQueryClient } from "@tanstack/react-query"
 import { zodResolver } from "@hookform/resolvers/zod"
-import { Controller, useForm } from "react-hook-form"
+import { Controller, useForm, useWatch } from "react-hook-form"
 import { useTranslation } from "react-i18next"
 import { z } from "zod"
 import { Button } from "@workspace/ui/components/button"
@@ -24,7 +25,7 @@ import {
 } from "@workspace/ui/components/field"
 import { Input } from "@workspace/ui/components/input"
 
-import { ProfilePageSkeleton } from "@/components/page-skeletons"
+import { ProfileSectionSkeleton } from "@/components/page-skeletons"
 import { updateSessionUser } from "@/providers/auth-provider"
 import { apiUrl } from "@/utils/api-url"
 import { describeError } from "@/utils/http-error"
@@ -44,7 +45,7 @@ function ReadOnlyRow({ label, value }: { label: string; value: string }) {
   )
 }
 
-type ProfilePayload = { name: string }
+type ProfilePayload = components["schemas"]["UpdateProfileRequest"]
 
 /**
  * The editable name. Validation runs on the trimmed value so whitespace-only
@@ -76,6 +77,13 @@ function ProfileNameForm({ profile }: { profile: PublicUser }) {
     resolver: zodResolver(schema),
     defaultValues: { name: profile.name },
   })
+
+  // Save is a no-op when the trimmed value matches the baseline, so appending
+  // or removing whitespace does not enable it. The baseline follows
+  // `form.reset` after a successful save along with `formState.defaultValues`.
+  const nameValue = useWatch({ control: form.control, name: "name" })
+  const baselineName = form.formState.defaultValues?.name ?? profile.name
+  const matchesBaseline = nameValue.trim() === baselineName.trim()
 
   const { mutate, mutation } = useCustomMutation<
     PublicUser,
@@ -143,7 +151,9 @@ function ProfileNameForm({ profile }: { profile: PublicUser }) {
       <div>
         <Button
           type="submit"
-          disabled={!form.formState.isDirty || mutation.isPending}
+          disabled={
+            !form.formState.isDirty || mutation.isPending || matchesBaseline
+          }
         >
           {t("profile.save")}
         </Button>
@@ -175,12 +185,12 @@ export function ProfileView() {
   const { t } = useTranslation()
   const { profile, isLoading, isError, refetch } = useCurrentUserProfile()
 
-  if (isLoading) return <ProfilePageSkeleton />
-
   return (
     <main className="flex max-w-lg flex-col gap-8 p-6 text-sm">
       <h1 className="text-lg font-medium">{t("profile.title")}</h1>
-      {isError || !profile ? (
+      {isLoading ? (
+        <ProfileSectionSkeleton />
+      ) : isError || !profile ? (
         <Card role="alert">
           <CardHeader>
             <CardTitle>{t("profile.error")}</CardTitle>
@@ -195,7 +205,7 @@ export function ProfileView() {
         <ProfileDetails profile={profile} />
       )}
       {/* The password section is independent of the profile read, so it still
-          works when GET /users/me fails. */}
+          works while the read loads or when GET /users/me fails. */}
       <ChangePasswordForm />
     </main>
   )

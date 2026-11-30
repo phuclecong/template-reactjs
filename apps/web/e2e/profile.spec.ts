@@ -30,8 +30,10 @@ test("opens the profile from the sidebar footer and shows the authenticated iden
   await expect(main.getByText("member@example.com")).toBeVisible()
   await expect(main.getByText("Member", { exact: true })).toBeVisible()
 
-  // Email and Role are static rows; the name is the only input.
-  await expect(main.getByRole("textbox")).toHaveCount(1)
+  // Email and Role are static rows; Name is the only identity input.
+  await expect(main.getByRole("textbox", { name: "Name" })).toHaveCount(1)
+  await expect(main.getByRole("textbox", { name: "Email" })).toHaveCount(0)
+  await expect(main.getByRole("textbox", { name: "Role" })).toHaveCount(0)
 
   // Nothing to save until the name changes.
   await expect(
@@ -52,6 +54,14 @@ test("edits the name, updates the sidebar footer without reload, and persists", 
 
   await expect(nameInput).toHaveValue("Mia Member")
   await expect(save).toBeDisabled()
+
+  // Same name with surrounding whitespace trims to the baseline: still a no-op.
+  await nameInput.fill("  Mia Member  ")
+  await expect(save).toBeDisabled()
+
+  // A real change enables Save.
+  await nameInput.fill("Mia Renamed")
+  await expect(save).toBeEnabled()
 
   // Empty is rejected with the localized required message.
   await nameInput.fill("")

@@ -26,6 +26,21 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+function profileUser(overrides: Partial<PublicUser> = {}): PublicUser {
+  return {
+    id: "usr_1",
+    name: "Ada Admin",
+    email: "admin@example.com",
+    roleId: "rol_admin",
+    role: { id: "rol_admin", title: "Administrator", status: "active" },
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    createdBy: null,
+    updatedBy: null,
+    ...overrides,
+  }
+}
+
 function authBody(overrides: Record<string, unknown> = {}) {
   return {
     accessToken: "mock.access",
@@ -123,14 +138,7 @@ describe("authProvider", () => {
     await authProvider.login({ email: "a@b.c", password: "x" })
     const before = getAuthUser()
 
-    updateSessionUser({
-      id: "usr_1",
-      name: "Ada Renamed",
-      email: "admin@example.com",
-      roleId: "rol_admin",
-      role: { id: "rol_admin", title: "Administrator", status: "active" },
-      createdAt: "2026-01-01T00:00:00.000Z",
-    } satisfies PublicUser)
+    updateSessionUser(profileUser({ name: "Ada Renamed" }))
 
     const after = getAuthUser()
     expect(after).not.toBe(before)
@@ -142,14 +150,7 @@ describe("authProvider", () => {
     login.mockResolvedValue({ status: 200, body: authBody() })
     await authProvider.login({ email: "a@b.c", password: "x" })
 
-    updateSessionUser({
-      id: "usr_1",
-      name: "Ada Renamed",
-      email: "admin@example.com",
-      roleId: "rol_admin",
-      role: { id: "rol_admin", title: "Administrator", status: "active" },
-      createdAt: "2026-01-01T00:00:00.000Z",
-    } satisfies PublicUser)
+    updateSessionUser(profileUser({ name: "Ada Renamed" }))
 
     expect(getAuthToken()).toBe("mock.access")
     const persisted = JSON.parse(
@@ -162,14 +163,7 @@ describe("authProvider", () => {
   it("logout still clears everything after updateSessionUser", async () => {
     login.mockResolvedValue({ status: 200, body: authBody() })
     await authProvider.login({ email: "a@b.c", password: "x" })
-    updateSessionUser({
-      id: "usr_1",
-      name: "Ada Renamed",
-      email: "admin@example.com",
-      roleId: "rol_admin",
-      role: { id: "rol_admin", title: "Administrator", status: "active" },
-      createdAt: "2026-01-01T00:00:00.000Z",
-    } satisfies PublicUser)
+    updateSessionUser(profileUser({ name: "Ada Renamed" }))
 
     await authProvider.logout(undefined)
 
