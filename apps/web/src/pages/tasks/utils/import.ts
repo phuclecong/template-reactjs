@@ -1,25 +1,23 @@
-import type { TaskImportRow } from "@workspace/api/schemas"
+import {
+  TASK_CSV_COLUMNS,
+  TASK_IMPORT_MAX_BYTES,
+  TASK_IMPORT_MAX_ROWS,
+  type TaskCsvColumn,
+  type TaskImportRow,
+} from "@workspace/api/schemas"
 import Papa from "papaparse"
 
 /**
- * The seven importable Task columns, in Export order. `createdAt` and
- * `updatedAt` are deliberately absent: they are not importable (ADR-0021).
+ * The seven importable Task columns, in Export order. They come from the
+ * shared schema module so Export and Import cannot drift; `createdAt` and
+ * `updatedAt` are deliberately absent (ADR-0021).
  */
-export const TASK_IMPORT_COLUMNS = [
-  "id",
-  "title",
-  "description",
-  "status",
-  "priority",
-  "assignee",
-  "dueDate",
-] as const
+export const TASK_IMPORT_COLUMNS = TASK_CSV_COLUMNS
 
-export type TaskImportColumn = (typeof TASK_IMPORT_COLUMNS)[number]
+/** Limits shared with the endpoint, which re-checks them. */
+export { TASK_IMPORT_MAX_BYTES, TASK_IMPORT_MAX_ROWS }
 
-/** Limits mirrored by the endpoint, which re-checks them. */
-export const TASK_IMPORT_MAX_ROWS = 5000
-export const TASK_IMPORT_MAX_BYTES = 5 * 1024 * 1024
+export type TaskImportColumn = TaskCsvColumn
 
 /**
  * The endpoint's Row-failure vocabulary, mapped to translation keys so a new
@@ -73,7 +71,8 @@ export type TaskImportFileErrorKey =
 
 /**
  * A file-level problem the client rejects before any request. Row-level
- * problems are not listed here: those are the API's dry run to classify.
+ * problems are not listed here: those are the Import preview's job to
+ * classify.
  */
 export type TaskImportFileError = {
   messageKey: TaskImportFileErrorKey
@@ -94,15 +93,74 @@ function isBlankLine(cells: string[]): boolean {
 }
 
 /**
+ * The 1-based physical line on which each CSV record starts, in file order.
+ * Records end at an unquoted CR/LF pair, so a newline inside a quoted cell
+ * advances the physical line count without starting a record. Blank lines are
+ * records too, which keeps this list aligned with Papa's
+ * `skipEmptyLines: false` output. A trailing newline adds no entry, matching
+ * the empty trailing row Papa emits (which the parse loop drops).
+ */
+function recordStartLines(text: string): number[] {
+  const starts: number[] = []
+  let line = 1
+  let inQuotes = false
+  let atRecordStart = true
+  let atFieldStart = true
+
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index]
+    if (atRecordStart) {
+      starts.push(line)
+      atRecordStart = false
+      atFieldStart = true
+    }
+
+    if (inQuotes) {
+      if (char === '"') {
+        if (text[index + 1] === '"') {
+          index += 1
+        } else {
+          inQuotes = false
+          atFieldStart = false
+        }
+      } else if (char === "\n") {
+        line += 1
+      } else if (char === "\r") {
+        if (text[index + 1] === "\n") index += 1
+        line += 1
+      }
+      continue
+    }
+
+    if (char === '"' && atFieldStart) {
+      inQuotes = true
+      atFieldStart = false
+    } else if (char === ",") {
+      atFieldStart = true
+    } else if (char === "\n" || char === "\r") {
+      if (char === "\r" && text[index + 1] === "\n") index += 1
+      line += 1
+      atRecordStart = true
+      atFieldStart = true
+    } else {
+      atFieldStart = false
+    }
+  }
+
+  return starts
+}
+
+/**
  * Parses a Task CSV into contract rows, enforcing the file-level rules the
  * endpoint does not: parse errors, an empty file, unknown or duplicate headers,
  * and the row/byte limits (ADR-0021). Headers are trimmed and matched
- * case-insensitively; every data row gets its 1-based file line (the header is
- * line 1) and only the columns present in the header.
+ * case-insensitively; every data row gets the 1-based physical line where its
+ * record starts (the header is line 1) and only the columns present in the
+ * header.
  *
- * Parsing is done without Papa's `header` mode so the file lines stay exact:
- * blank lines are filtered after their positions are recorded, and a trailing
- * newline does not invent a row.
+ * Parsing is done without Papa's `header` mode so the physical lines stay
+ * exact: blank lines are filtered after their positions are recorded, a quoted
+ * newline shifts later rows, and a trailing newline does not invent a row.
  */
 export function parseTaskImportCsv(
   text: string,
@@ -165,19 +223,31 @@ export function parseTaskImportCsv(
     columns.push(column)
   }
 
+  const recordStarts = recordStartLines(text)
   const rows: TaskImportRow[] = []
   for (const [index, cells] of dataRows.entries()) {
     if (isBlankLine(cells)) continue
-    // A row whose width disagrees with the header cannot be mapped to columns:
-    // treat it as a structural parse error rather than guessing.
-    if (cells.length !== columns.length) {
+    // More cells than the header means an unescaped delimiter shifted the
+    // columns, so writing the row would corrupt it: reject the file. Fewer
+    // cells is a normal spreadsheet shape — the absent trailing cells are left
+    // off the row so the endpoint treats those columns as omitted (unchanged
+    // on update, defaulted on create) instead of clearing them.
+    if (cells.length > columns.length) {
       return {
         ok: false,
         error: { messageKey: "tasks.import.fileErrors.parse" },
       }
     }
-    const row: TaskImportRow = { line: index + 2 }
+    const line = recordStarts[index + 1]
+    if (line === undefined) {
+      return {
+        ok: false,
+        error: { messageKey: "tasks.import.fileErrors.parse" },
+      }
+    }
+    const row: TaskImportRow = { line }
     columns.forEach((column, columnIndex) => {
+      if (columnIndex >= cells.length) return
       row[column] = cells[columnIndex] ?? ""
     })
     rows.push(row)

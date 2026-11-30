@@ -87,6 +87,31 @@ export type RoleRecord = z.infer<typeof roleRecordSchema>
 export type RoleSummary = z.infer<typeof roleSummarySchema>
 
 /**
+ * The seven Task CSV columns, in file order, shared by Export and Import so the
+ * two cannot drift. `createdAt` and `updatedAt` are deliberately absent: they
+ * are not importable (ADR-0021). This module is browser-safe, so both the web
+ * client and the mock backend import the same list and limits.
+ */
+export const TASK_CSV_COLUMNS = [
+  "id",
+  "title",
+  "description",
+  "status",
+  "priority",
+  "assignee",
+  "dueDate",
+] as const
+
+export type TaskCsvColumn = (typeof TASK_CSV_COLUMNS)[number]
+
+/**
+ * Import limits, enforced by the dialog and re-checked by the endpoint. One
+ * definition keeps the client and server ceilings from drifting.
+ */
+export const TASK_IMPORT_MAX_ROWS = 5000
+export const TASK_IMPORT_MAX_BYTES = 5 * 1024 * 1024
+
+/**
  * A parsed CSV row for the Task import. `line` is its 1-based position in the
  * file; every other key is present only when the header contains that column.
  * Values are left as strings so the classification can report Row failures

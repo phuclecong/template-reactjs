@@ -56,6 +56,37 @@ describe("parseTaskImportCsv", () => {
     })
   })
 
+  it("reports the physical start line after a quoted newline shifts later rows", () => {
+    const csv = 'id,title\n1,"first line\nsecond line"\n2,After\n'
+
+    expect(parseTaskImportCsv(csv)).toEqual({
+      ok: true,
+      rows: [
+        { line: 2, id: "1", title: "first line\nsecond line" },
+        { line: 4, id: "2", title: "After" },
+      ],
+    })
+  })
+
+  it("omits absent trailing cells on a short row instead of rejecting the file", () => {
+    const csv = "id,title,status\n,Keep,todo\n2,Short\n"
+
+    expect(parseTaskImportCsv(csv)).toEqual({
+      ok: true,
+      rows: [
+        { line: 2, id: "", title: "Keep", status: "todo" },
+        { line: 3, id: "2", title: "Short" },
+      ],
+    })
+  })
+
+  it("rejects a row with more cells than the header", () => {
+    expect(parseTaskImportCsv("id,title\n1,Too,many\n")).toEqual({
+      ok: false,
+      error: { messageKey: "tasks.import.fileErrors.parse" },
+    })
+  })
+
   it("rejects an empty file", () => {
     expect(parseTaskImportCsv("   \n")).toEqual({
       ok: false,

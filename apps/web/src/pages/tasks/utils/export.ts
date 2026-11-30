@@ -1,22 +1,19 @@
-import type { TaskRecord } from "@workspace/api/schemas"
+import {
+  TASK_CSV_COLUMNS,
+  type TaskCsvColumn,
+  type TaskRecord,
+} from "@workspace/api/schemas"
 import type { UnparseConfig } from "papaparse"
 
 /**
- * The seven CSV columns of a Task Export, in file order. `createdAt` and
+ * The seven CSV columns of a Task Export, in file order. They come from the
+ * shared schema module so Export and Import cannot drift; `createdAt` and
  * `updatedAt` are deliberately absent so an edited file can be Imported back
  * (ADR-0021).
  */
-export const TASK_EXPORT_COLUMNS = [
-  "id",
-  "title",
-  "description",
-  "status",
-  "priority",
-  "assignee",
-  "dueDate",
-] as const
+export const TASK_EXPORT_COLUMNS = TASK_CSV_COLUMNS
 
-export type TaskExportColumn = (typeof TASK_EXPORT_COLUMNS)[number]
+export type TaskExportColumn = TaskCsvColumn
 
 /**
  * Papa Parse settings for the Export. Explicit `columns` locks the header to

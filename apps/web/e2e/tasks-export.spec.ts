@@ -1,20 +1,8 @@
 import { readFile } from "node:fs/promises"
-import {
-  expect,
-  test,
-  type ConsoleMessage,
-  type Download,
-  type Page,
-} from "@playwright/test"
+import { expect, test, type Download, type Page } from "@playwright/test"
 import Papa from "papaparse"
 
-import { login, tableRows } from "./helpers"
-
-type ConsoleEntry = {
-  kind?: string
-  event?: string
-  data?: Record<string, unknown>
-}
+import { findConsoleEvent, loginToTasks, tableRows } from "./helpers"
 
 type ExportedRow = Record<string, string>
 
@@ -29,41 +17,6 @@ const EXPORT_COLUMNS = [
   "assignee",
   "dueDate",
 ]
-
-async function findEvent(
-  messages: ConsoleMessage[],
-  event: string
-): Promise<ConsoleEntry | undefined> {
-  for (const message of messages) {
-    const value = await message
-      .args()[0]
-      ?.jsonValue()
-      .catch(() => undefined)
-    if (
-      value !== null &&
-      typeof value === "object" &&
-      !Array.isArray(value) &&
-      (value as ConsoleEntry).kind === "event" &&
-      (value as ConsoleEntry).event === event
-    ) {
-      return value as ConsoleEntry
-    }
-  }
-  return undefined
-}
-
-async function openTasks(page: Page) {
-  await page
-    .locator('[data-sidebar="menu-button"]', { hasText: "Tasks" })
-    .click()
-  await expect(page).toHaveURL(/\/tasks$/)
-  await expect(page.getByRole("table")).toBeVisible()
-}
-
-async function loginAs(page: Page, email: string, password: string) {
-  await login(page, email, password)
-  await openTasks(page)
-}
 
 /** The current table total, read from the pagination footer summary. */
 async function tableTotal(page: Page): Promise<number> {
@@ -120,7 +73,7 @@ test("export downloads the filtered view with the seven-column header", async ({
   const messages: ConsoleMessage[] = []
   page.on("console", (message) => messages.push(message))
 
-  await loginAs(page, "admin@example.com", "adminpass")
+  await loginToTasks(page, "admin@example.com", "adminpass")
   await searchTasks(page, "flaky")
 
   const total = await tableTotal(page)
@@ -143,14 +96,14 @@ test("export downloads the filtered view with the seven-column header", async ({
 
   await expect(page.getByText(`Exported ${total} tasks`)).toBeVisible()
   await expect
-    .poll(async () => (await findEvent(messages, "task.exported"))?.data)
+    .poll(async () => (await findConsoleEvent(messages, "task.exported"))?.data)
     .toEqual({ count: total })
 })
 
 test("export includes every matching Task, not just the visible page", async ({
   page,
 }) => {
-  await loginAs(page, "admin@example.com", "adminpass")
+  await loginToTasks(page, "admin@example.com", "adminpass")
 
   // The unfiltered table is paginated; the export must still reach every row.
   const total = await tableTotal(page)
@@ -162,7 +115,7 @@ test("export includes every matching Task, not just the visible page", async ({
 })
 
 test("export follows the current sort order", async ({ page }) => {
-  await loginAs(page, "admin@example.com", "adminpass")
+  await loginToTasks(page, "admin@example.com", "adminpass")
   await searchTasks(page, "release")
 
   await page.getByRole("button", { name: "Title", exact: true }).click()
@@ -175,7 +128,7 @@ test("export follows the current sort order", async ({ page }) => {
 })
 
 test("every authenticated user can export the task view", async ({ page }) => {
-  await loginAs(page, "member@example.com", "memberpass")
+  await loginToTasks(page, "member@example.com", "memberpass")
   await searchTasks(page, "release")
 
   await expect(

@@ -25,6 +25,7 @@ import {
 import { summarizeTasks } from "./dashboard"
 import { publishTaskLiveEvent } from "./live-events"
 import { isAdministratorRole, isSystemRole } from "./policy"
+import { TASK_IMPORT_MAX_BYTES, TASK_IMPORT_MAX_ROWS } from "./schemas"
 import {
   getUserByAccessToken,
   loginUser,
@@ -894,10 +895,6 @@ async function bulkDeleteRoles(request: Request): Promise<Response> {
 
   return ok({ deleted, failed })
 }
-
-/** Limits for a Task Import, re-checked here even though the dialog enforces them. */
-const TASK_IMPORT_MAX_ROWS = 5000
-const TASK_IMPORT_MAX_BYTES = 5 * 1024 * 1024
 
 type ImportCreateData = {
   title: string

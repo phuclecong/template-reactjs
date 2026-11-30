@@ -15,6 +15,21 @@ const USERS_PAGE_SIZE = 100
  * directory is fetched on demand (not on mount) and paginated to completion,
  * so an Assignee outside the table's page still exports an email. A missing id
  * — a Task pointing at a deleted User — resolves to an empty string.
+ *
+ * **Why not a Refine hook?** The lookup must walk every page of a second
+ * resource on demand and then hand `useExport`'s synchronous `mapData` a
+ * complete map. `useList` binds one query to one page: walking to completion
+ * would mean driving pagination through re-renders and racing the export, and
+ * no Refine hook offers an imperative paginate-to-completion read. Per
+ * AGENTS.md this is the narrow case no Refine hook covers, so the hook uses
+ * the same `getList` primitive `useList` composes. Export itself still uses
+ * `useExport`.
+ *
+ * It deliberately bypasses TanStack's query cache: the walk runs on a button
+ * click and is consumed synchronously by `mapData`. The table's users query is
+ * also capped at 100 and typed id+name without emails, so seeding from it
+ * would not remove the walk for the remaining pages. The resulting map lives
+ * in a ref so the resolver stays synchronous once `loadAll` settles.
  */
 export function useUserEmailLookup() {
   const dataProvider = useDataProvider()

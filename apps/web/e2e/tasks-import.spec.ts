@@ -1,15 +1,15 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import {
-  expect,
-  test,
-  type ConsoleMessage,
-  type Page,
-} from "@playwright/test"
+import { expect, test, type ConsoleMessage, type Page } from "@playwright/test"
 import Papa from "papaparse"
 
-import { login, rowByText, scrollRowIntoView } from "./helpers"
+import {
+  findConsoleEvent,
+  loginToTasks,
+  rowByText,
+  scrollRowIntoView,
+} from "./helpers"
 
 const EXPORT_COLUMNS = [
   "id",
@@ -23,28 +23,9 @@ const EXPORT_COLUMNS = [
 
 type ExportedRow = Record<string, string>
 
-type ConsoleEntry = {
-  kind?: string
-  event?: string
-  data?: Record<string, unknown>
-}
-
 /** A path to one of the CSV files this spec uploads to the hidden input. */
 function fixturePath(name: string): string {
   return new URL(`./fixtures/${name}`, import.meta.url).pathname
-}
-
-async function openTasks(page: Page) {
-  await page
-    .locator('[data-sidebar="menu-button"]', { hasText: "Tasks" })
-    .click()
-  await expect(page).toHaveURL(/\/tasks$/)
-  await expect(page.getByRole("table")).toBeVisible()
-}
-
-async function loginAs(page: Page, email: string, password: string) {
-  await login(page, email, password)
-  await openTasks(page)
 }
 
 /** Open the Import dialog and hand a file path to its hidden file input. */
@@ -79,31 +60,11 @@ async function exportCurrentView(page: Page): Promise<{
     skipEmptyLines: true,
   })
   if (parsed.errors.length > 0) {
-    throw new Error(`Export was not valid CSV: ${JSON.stringify(parsed.errors)}`)
+    throw new Error(
+      `Export was not valid CSV: ${JSON.stringify(parsed.errors)}`
+    )
   }
   return { rows: parsed.data, text }
-}
-
-/** The first `task.imported` event logged to the browser console. */
-async function findImportEvent(
-  messages: ConsoleMessage[]
-): Promise<ConsoleEntry | undefined> {
-  for (const message of messages) {
-    const value = await message
-      .args()[0]
-      ?.jsonValue()
-      .catch(() => undefined)
-    if (
-      value !== null &&
-      typeof value === "object" &&
-      !Array.isArray(value) &&
-      (value as ConsoleEntry).kind === "event" &&
-      (value as ConsoleEntry).event === "task.imported"
-    ) {
-      return value as ConsoleEntry
-    }
-  }
-  return undefined
 }
 
 /** Every POST body sent to the import endpoint during the test. */
@@ -122,7 +83,7 @@ test("admin preview shows create/update/invalid counts and only invalid rows", a
 }) => {
   const importRequests = recordImportRequests(page)
 
-  await loginAs(page, "admin@example.com", "adminpass")
+  await loginToTasks(page, "admin@example.com", "adminpass")
   await page.getByRole("button", { name: "Import", exact: true }).click()
 
   const dialog = page.getByRole("dialog")
@@ -149,7 +110,7 @@ test("admin preview shows create/update/invalid counts and only invalid rows", a
   })
   await expect(primary).toBeEnabled()
 
-  // #110 previews only: one dry-run request and cancelling writes nothing.
+  // #110 previews only: one Import preview request and cancelling writes nothing.
   expect(importRequests).toHaveLength(1)
   expect(JSON.parse(importRequests[0]!)).toMatchObject({ dryRun: true })
 
@@ -159,7 +120,7 @@ test("admin preview shows create/update/invalid counts and only invalid rows", a
 })
 
 test("member sees no Import action", async ({ page }) => {
-  await loginAs(page, "member@example.com", "memberpass")
+  await loginToTasks(page, "member@example.com", "memberpass")
 
   await expect(
     page.getByRole("button", { name: "Export", exact: true })
@@ -172,7 +133,7 @@ test("member sees no Import action", async ({ page }) => {
 test("an unknown header is rejected before any request", async ({ page }) => {
   const importRequests = recordImportRequests(page)
 
-  await loginAs(page, "admin@example.com", "adminpass")
+  await loginToTasks(page, "admin@example.com", "adminpass")
   await page.getByRole("button", { name: "Import", exact: true }).click()
 
   const dialog = page.getByRole("dialog")
@@ -180,9 +141,45 @@ test("an unknown header is rejected before any request", async ({ page }) => {
   await chooseCsv(page, "import-unknown-header.csv")
 
   await expect(dialog.getByRole("alert")).toHaveText('Unknown column "nope".')
-  // The client rejects the file before it reaches the endpoint: no dry run and
-  // no write request is sent.
+  // The client rejects the file before it reaches the endpoint: no Import
+  // preview and no write request is sent.
   expect(importRequests).toHaveLength(0)
+})
+
+test("duplicate ids in one file are both rejected by the server", async ({
+  page,
+}) => {
+  const importRequests = recordImportRequests(page)
+
+  await loginToTasks(page, "admin@example.com", "adminpass")
+  await page.getByRole("button", { name: "Import", exact: true }).click()
+
+  const dialog = page.getByRole("dialog")
+  await chooseCsv(page, "import-duplicate-id.csv")
+
+  // The server rejects every occurrence: neither row may win a merge order.
+  await expect(dialog.getByText("0 to create")).toBeVisible()
+  await expect(dialog.getByText("0 to update")).toBeVisible()
+  await expect(dialog.getByText("2 invalid")).toBeVisible()
+
+  const invalidRows = dialog.getByRole("table").getByRole("row")
+  await expect(invalidRows).toHaveCount(3) // header + the two duplicate rows
+  await expect(invalidRows.nth(1)).toContainText("2")
+  await expect(invalidRows.nth(1)).toContainText(
+    "The id appears more than once in the file."
+  )
+  await expect(invalidRows.nth(2)).toContainText("3")
+  await expect(invalidRows.nth(2)).toContainText(
+    "The id appears more than once in the file."
+  )
+
+  // Nothing valid to write, so the primary action is disabled; the preview is
+  // the only request.
+  await expect(
+    dialog.getByRole("button", { name: "Import 0 valid rows" })
+  ).toBeDisabled()
+  expect(importRequests).toHaveLength(1)
+  expect(JSON.parse(importRequests[0]!)).toMatchObject({ dryRun: true })
 })
 
 test("applying a mixed file updates the valid row and reports the failed row by line", async ({
@@ -192,7 +189,7 @@ test("applying a mixed file updates the valid row and reports the failed row by 
   page.on("console", (message) => messages.push(message))
   const importRequests = recordImportRequests(page)
 
-  await loginAs(page, "admin@example.com", "adminpass")
+  await loginToTasks(page, "admin@example.com", "adminpass")
   await page.getByRole("button", { name: "Import", exact: true }).click()
 
   const dialog = page.getByRole("dialog")
@@ -240,7 +237,7 @@ test("applying a mixed file updates the valid row and reports the failed row by 
   await expect(updated).toBeVisible()
 
   await expect
-    .poll(async () => (await findImportEvent(messages))?.data)
+    .poll(async () => (await findConsoleEvent(messages, "task.imported"))?.data)
     .toEqual({ created: 0, updated: 1, failed: 1 })
 })
 
@@ -251,7 +248,7 @@ test("an exported task edited and imported back updates the task", async ({
   const file = join(directory, "tasks.csv")
 
   try {
-    await loginAs(page, "admin@example.com", "adminpass")
+    await loginToTasks(page, "admin@example.com", "adminpass")
 
     // Narrow the view to one stable Task so the round trip stays small.
     await page.getByLabel("Search tasks").fill("Build the MSW mock")

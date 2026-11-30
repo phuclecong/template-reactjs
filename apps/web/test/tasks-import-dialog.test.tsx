@@ -15,7 +15,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import i18n from "@/utils/i18n"
 import { setSink, type Entry } from "@/observability"
 import { TasksImportDialog } from "@/pages/tasks/components/tasks-import-dialog"
-import { useTasksImport } from "@/pages/tasks/hooks/use-tasks-import"
 import { TASK_IMPORT_MAX_BYTES } from "@/pages/tasks/utils/import"
 import { deferred } from "./bulk-harness"
 
@@ -73,7 +72,7 @@ const CLEAN: Apply = {
   summary: { created: 1, updated: 1, failed: 0 },
 }
 
-/** Dry run answers with the preview; anything else is the apply response. */
+/** The Import preview answers with the plan; anything else is the apply response. */
 function dryRunThen(apply: Apply) {
   return async (call: CustomCall) =>
     call.payload.dryRun ? { data: PREVIEW } : { data: apply }
@@ -134,17 +133,8 @@ function renderDialog(
     getApiUrl: () => "/api",
   } as unknown as DataProvider
 
-  // Mirrors `TasksTable`: the table owns the apply action and hands it to the
-  // dialog through `onImport`.
   function Harness() {
-    const { apply } = useTasksImport()
-    return (
-      <TasksImportDialog
-        open
-        onClose={onClose}
-        onImport={(preview) => apply(preview.rows)}
-      />
-    )
+    return <TasksImportDialog open onClose={onClose} />
   }
 
   function Wrapper({ children }: { children: ReactNode }) {
@@ -221,7 +211,7 @@ describe("TasksImportDialog: preview", () => {
     ).toBeEnabled()
   })
 
-  it("sends the parsed rows with their file lines to the dry run", async () => {
+  it("sends the parsed rows with their file lines to the Import preview", async () => {
     const harness = renderDialog()
 
     upload("id,title\n,Alpha\ntsk_001,Beta\n")
@@ -269,7 +259,7 @@ describe("TasksImportDialog: preview", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
     expect(harness.onClose).toHaveBeenCalledOnce()
 
-    // Only the preview's dry run was sent; no write left the dialog.
+    // Only the Import preview request was sent; no write left the dialog.
     expect(harness.calls).toHaveLength(1)
     expect(harness.calls[0]?.payload).toMatchObject({ dryRun: true })
     expect(harness.notifications).toHaveLength(0)
@@ -320,7 +310,7 @@ describe("TasksImportDialog: apply", () => {
     expect(screen.getByText("2 failed")).toBeVisible()
 
     // The server reclassifies: the write carries the same rows as the preview,
-    // including the ones the dry run called invalid.
+    // including the ones the Import preview called invalid.
     expect(harness.calls).toHaveLength(2)
     expect(harness.calls[1]).toEqual({
       url: "/api/tasks/import",

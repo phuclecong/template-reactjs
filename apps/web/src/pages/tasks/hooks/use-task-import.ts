@@ -40,24 +40,25 @@ export type TasksImportState =
 
 /**
  * The Tasks Import preview: parse a chosen CSV, then send its rows to
- * `POST /tasks/import` with `dryRun: true` and expose the returned plan.
+ * `POST /tasks/import` with `dryRun: true` (the endpoint's Import preview) and
+ * expose the returned plan.
  *
  * **Why a custom hook?** No Refine hook covers parse → preview → upsert, and
  * `useImport` cannot update existing Tasks or preview a file (ADR-0021). This
  * hook composes the existing primitives instead of replacing them: Papa Parse
- * parses, `useCustomMutation` issues the dry run and the apply through the data
- * provider, `useInvalidate` refreshes the list, and `track` records the
- * Business event.
+ * parses, `useCustomMutation` issues the Import preview and the apply through
+ * the data provider, `useInvalidate` refreshes the list, and `track` records
+ * the Business event.
  *
  * File-level problems are the only ones rejected here. Everything row-shaped
- * is the API's dry run to classify, and the apply sends every previewed row
- * again so the server's reclassification is the single source of truth.
+ * is the Import preview's job to classify, and the apply sends every previewed
+ * row again so the server's reclassification is the single source of truth.
  */
-export function useTasksImport() {
+export function useTaskImport() {
   const { t } = useTranslation()
   const [state, setState] = useState<TasksImportState>({ status: "idle" })
   const invalidate = useInvalidate()
-  const { mutateAsync } = useCustomMutation<
+  const { mutateAsync: previewMutation } = useCustomMutation<
     TaskImportPreviewResponse,
     HttpError,
     TaskImportRequest
@@ -68,9 +69,16 @@ export function useTasksImport() {
     TaskImportRequest
   >({})
 
-  const reset = useCallback(() => {
-    setState({ status: "idle" })
-  }, [])
+  /** The request-level failure notification shared by both requests. */
+  const requestErrorNotification = useCallback(
+    (messageKey: "tasks.import.failed" | "tasks.import.applyFailed") =>
+      (error?: HttpError) => ({
+        message: t(messageKey),
+        description: describeError(error),
+        type: "error" as const,
+      }),
+    [t]
+  )
 
   const preview = useCallback(
     async (file: File) => {
@@ -110,15 +118,11 @@ export function useTasksImport() {
 
       setState({ status: "loading", fileName: file.name, phase: "previewing" })
       try {
-        const response = await mutateAsync({
+        const response = await previewMutation({
           url: `${apiUrl}/tasks/import`,
           method: "post",
           values: { dryRun: true, rows: parsed.rows },
-          errorNotification: (error) => ({
-            message: t("tasks.import.failed"),
-            description: describeError(error),
-            type: "error" as const,
-          }),
+          errorNotification: requestErrorNotification("tasks.import.failed"),
         })
         setState({
           status: "ready",
@@ -132,7 +136,7 @@ export function useTasksImport() {
         setState({ status: "idle" })
       }
     },
-    [mutateAsync, t]
+    [previewMutation, requestErrorNotification]
   )
 
   /** One line per Row failure, matching the Bulk-action lifecycle's shape. */
@@ -190,11 +194,9 @@ export function useTasksImport() {
               type: "success" as const,
             }
           },
-          errorNotification: (error) => ({
-            message: t("tasks.import.applyFailed"),
-            description: describeError(error),
-            type: "error" as const,
-          }),
+          errorNotification: requestErrorNotification(
+            "tasks.import.applyFailed"
+          ),
         })
 
         const summary = response.data.summary
@@ -212,8 +214,14 @@ export function useTasksImport() {
         return undefined
       }
     },
-    [applyMutation, failuresDescription, invalidate, t]
+    [
+      applyMutation,
+      failuresDescription,
+      invalidate,
+      requestErrorNotification,
+      t,
+    ]
   )
 
-  return { state, preview, apply, reset }
+  return { state, preview, apply }
 }

@@ -3,9 +3,7 @@ import { useTranslation } from "react-i18next"
 import type {
   TaskImportApplyResponse,
   TaskImportPlanEntry,
-  TaskImportPreviewResponse,
   TaskImportResultEntry,
-  TaskImportRow,
 } from "@workspace/api/schemas"
 import { Button } from "@workspace/ui/components/button"
 import {
@@ -16,14 +14,17 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@workspace/ui/components/dialog"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@workspace/ui/components/table"
 
-import { useTasksImport } from "@/pages/tasks/hooks/use-tasks-import"
+import { useTaskImport } from "@/pages/tasks/hooks/use-task-import"
 import { translateTaskImportReason } from "@/pages/tasks/utils/import"
-
-export type TasksImportPreview = {
-  rows: TaskImportRow[]
-  summary: TaskImportPreviewResponse["summary"]
-}
 
 /** The dialog's apply phase, separate from the parsed-file preview state. */
 type ApplyState =
@@ -53,28 +54,30 @@ function FailureRows({
     <section className="flex flex-col gap-2" aria-label={label}>
       <h3 className="text-sm font-medium">{label}</h3>
       <div className="max-h-56 overflow-auto rounded-md border">
-        <table className="w-full text-left text-sm">
-          <thead className="bg-muted/50">
-            <tr>
-              <th scope="col" className="px-3 py-2">
+        <Table>
+          <TableHeader className="bg-muted/50">
+            <TableRow className="hover:bg-transparent">
+              <TableHead className="px-3 py-2">
                 {t("tasks.import.line")}
-              </th>
-              <th scope="col" className="px-3 py-2">
+              </TableHead>
+              <TableHead className="px-3 py-2">
                 {t("tasks.import.reason")}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {rows.map((entry) => (
-              <tr key={entry.line} className="border-t">
-                <td className="px-3 py-2 tabular-nums">{entry.line}</td>
-                <td className="px-3 py-2">
+              <TableRow key={entry.line}>
+                <TableCell className="px-3 py-2 tabular-nums">
+                  {entry.line}
+                </TableCell>
+                <TableCell className="px-3 py-2">
                   <ReasonLabel reason={entry.reason} />
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
       </div>
     </section>
   )
@@ -119,28 +122,23 @@ function ImportResult({ result }: { result: TaskImportApplyResponse }) {
 }
 
 /**
- * The single Import dialog: choose a CSV → preview the dry run → apply → result.
+ * The single Import dialog: choose a CSV → Import preview → apply → result.
  * Only file-level problems are rejected locally; the invalid rows shown are the
  * API's classification. Applying sends every previewed row, so the server's
  * reclassification is what actually writes and what the result reports.
  *
- * The apply action itself lives in `TasksTable` and arrives through `onImport`,
- * which returns the endpoint's result for this dialog to display.
+ * The dialog owns the one import hook, so the preview and the apply share the
+ * same rows and the same mutation plumbing.
  */
 export function TasksImportDialog({
   open,
   onClose,
-  onImport,
 }: {
   open: boolean
   onClose: () => void
-  /** Applies the previewed rows and resolves with the endpoint's result. */
-  onImport?: (
-    preview: TasksImportPreview
-  ) => Promise<TaskImportApplyResponse | undefined>
 }) {
   const { t } = useTranslation()
-  const { state, preview } = useTasksImport()
+  const { state, preview, apply } = useTaskImport()
   const inputRef = useRef<HTMLInputElement>(null)
   const [applyState, setApplyState] = useState<ApplyState>({ status: "idle" })
 
@@ -157,13 +155,10 @@ export function TasksImportDialog({
   }
 
   const handleApply = async () => {
-    if (state.status !== "ready" || applying || !onImport) return
+    if (state.status !== "ready" || applying) return
     setApplyState({ status: "applying" })
     try {
-      const applied = await onImport({
-        rows: state.rows,
-        summary: state.summary,
-      })
+      const applied = await apply(state.rows)
       setApplyState(
         applied ? { status: "result", result: applied } : { status: "idle" }
       )

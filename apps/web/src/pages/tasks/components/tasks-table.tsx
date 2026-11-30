@@ -31,7 +31,6 @@ import {
 } from "@/pages/tasks/components/tasks-overlay-loaders"
 import { useTaskExport } from "@/pages/tasks/hooks/use-task-export"
 import { canModifyTask, useTaskRows } from "@/pages/tasks/hooks/use-task-rows"
-import { useTasksImport } from "@/pages/tasks/hooks/use-tasks-import"
 import {
   TASK_COLUMN_WIDTHS,
   TASK_SKELETON_COLUMN_WIDTHS,
@@ -270,8 +269,6 @@ export function TasksTable({ currentUser }: { currentUser: CurrentUser }) {
     filters,
     sorters: refineCore.sorters,
   })
-  // The table owns the apply action; the dialog hands it the previewed rows.
-  const { apply: applyTaskImport } = useTasksImport()
 
   return (
     <TablePageLayout>
@@ -363,7 +360,6 @@ export function TasksTable({ currentUser }: { currentUser: CurrentUser }) {
           key={importDialog.version}
           open={importDialog.isOpen}
           onClose={importDialog.close}
-          onImport={(preview) => applyTaskImport(preview.rows)}
         />
       ) : null}
 

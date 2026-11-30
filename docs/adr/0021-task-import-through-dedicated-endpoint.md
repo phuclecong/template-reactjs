@@ -24,7 +24,7 @@ stays on `useExport`; import does not use `useImport`.
 - The `Import preview` is the endpoint's dry run. The client only rejects
   file-level problems Papa Parse can answer: parse errors, unknown or
   duplicate headers, an empty file, and the row/byte limits.
-- The web hook `useTasksImport` composes Papa Parse (parse), `useCustomMutation`
+- The web hook `useTaskImport` composes Papa Parse (parse), `useCustomMutation`
   (dry run and apply), `useInvalidate` (list refresh), and the existing
   notification/analytics vocabulary. It is justified under AGENTS.md because no
   Refine hook covers parse → preview → upsert: `useImport` cannot update, and

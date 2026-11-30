@@ -41,6 +41,18 @@ export function useTaskExport({
   const rowCountRef = useRef(0)
   const [isPreparing, setIsPreparing] = useState(false)
 
+  /** The single failure notification for the users lookup and the export. */
+  const notifyFailure = useCallback(
+    (error: unknown) => {
+      open?.({
+        type: "error",
+        message: t("tasks.export.failed"),
+        description: describeError(error),
+      })
+    },
+    [open, t]
+  )
+
   const { triggerExport, isLoading } = useExport<TaskRecord>({
     resource: "tasks",
     filters,
@@ -54,13 +66,7 @@ export function useTaskExport({
       rowCountRef.current += 1
       return mapTaskToExportRow(task, resolveEmail)
     },
-    onError: (error) => {
-      open?.({
-        type: "error",
-        message: t("tasks.export.failed"),
-        description: describeError(error),
-      })
-    },
+    onError: notifyFailure,
   })
 
   const exportTasks = useCallback(async () => {
@@ -69,11 +75,7 @@ export function useTaskExport({
     try {
       await loadAll()
     } catch (error) {
-      open?.({
-        type: "error",
-        message: t("tasks.export.failed"),
-        description: describeError(error),
-      })
+      notifyFailure(error)
       return
     } finally {
       setIsPreparing(false)
@@ -90,7 +92,7 @@ export function useTaskExport({
       type: "success",
       message: t("tasks.export.success", { count }),
     })
-  }, [loadAll, open, t, triggerExport])
+  }, [loadAll, notifyFailure, open, t, triggerExport])
 
   return { exportTasks, isExporting: isPreparing || isLoading }
 }
