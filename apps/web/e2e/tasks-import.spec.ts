@@ -1,6 +1,33 @@
-import { expect, test, type Page } from "@playwright/test"
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import {
+  expect,
+  test,
+  type ConsoleMessage,
+  type Page,
+} from "@playwright/test"
+import Papa from "papaparse"
 
-import { login } from "./helpers"
+import { login, rowByText, scrollRowIntoView } from "./helpers"
+
+const EXPORT_COLUMNS = [
+  "id",
+  "title",
+  "description",
+  "status",
+  "priority",
+  "assignee",
+  "dueDate",
+]
+
+type ExportedRow = Record<string, string>
+
+type ConsoleEntry = {
+  kind?: string
+  event?: string
+  data?: Record<string, unknown>
+}
 
 /** A path to one of the CSV files this spec uploads to the hidden input. */
 function fixturePath(name: string): string {
@@ -20,13 +47,63 @@ async function loginAs(page: Page, email: string, password: string) {
   await openTasks(page)
 }
 
-/** Open the Import dialog and hand a fixture to its hidden file input. */
-async function chooseCsv(page: Page, name: string) {
+/** Open the Import dialog and hand a file path to its hidden file input. */
+async function chooseCsvPath(page: Page, path: string) {
   const [fileChooser] = await Promise.all([
     page.waitForEvent("filechooser"),
     page.getByRole("button", { name: "Choose CSV file" }).click(),
   ])
-  await fileChooser.setFiles(fixturePath(name))
+  await fileChooser.setFiles(path)
+}
+
+async function chooseCsv(page: Page, name: string) {
+  await chooseCsvPath(page, fixturePath(name))
+}
+
+/** Wait for the filtered table and export its rows as parsed CSV. */
+async function exportCurrentView(page: Page): Promise<{
+  rows: ExportedRow[]
+  text: string
+}> {
+  const downloadPromise = page.waitForEvent("download")
+  await page.getByRole("button", { name: "Export", exact: true }).click()
+  const download = await downloadPromise
+
+  const path = await download.path()
+  if (!path) throw new Error("Export download had no local path")
+
+  // `useExport` writes a UTF-8 BOM; drop it before reading the header.
+  const text = (await readFile(path, "utf8")).replace(/^\uFEFF/, "")
+  const parsed = Papa.parse<ExportedRow>(text, {
+    header: true,
+    skipEmptyLines: true,
+  })
+  if (parsed.errors.length > 0) {
+    throw new Error(`Export was not valid CSV: ${JSON.stringify(parsed.errors)}`)
+  }
+  return { rows: parsed.data, text }
+}
+
+/** The first `task.imported` event logged to the browser console. */
+async function findImportEvent(
+  messages: ConsoleMessage[]
+): Promise<ConsoleEntry | undefined> {
+  for (const message of messages) {
+    const value = await message
+      .args()[0]
+      ?.jsonValue()
+      .catch(() => undefined)
+    if (
+      value !== null &&
+      typeof value === "object" &&
+      !Array.isArray(value) &&
+      (value as ConsoleEntry).kind === "event" &&
+      (value as ConsoleEntry).event === "task.imported"
+    ) {
+      return value as ConsoleEntry
+    }
+  }
+  return undefined
 }
 
 /** Every POST body sent to the import endpoint during the test. */
@@ -106,4 +183,115 @@ test("an unknown header is rejected before any request", async ({ page }) => {
   // The client rejects the file before it reaches the endpoint: no dry run and
   // no write request is sent.
   expect(importRequests).toHaveLength(0)
+})
+
+test("applying a mixed file updates the valid row and reports the failed row by line", async ({
+  page,
+}) => {
+  const messages: ConsoleMessage[] = []
+  page.on("console", (message) => messages.push(message))
+  const importRequests = recordImportRequests(page)
+
+  await loginAs(page, "admin@example.com", "adminpass")
+  await page.getByRole("button", { name: "Import", exact: true }).click()
+
+  const dialog = page.getByRole("dialog")
+  await chooseCsv(page, "import-apply-partial.csv")
+
+  // One existing id updates; the row with an unknown Assignee is invalid.
+  await expect(dialog.getByText("0 to create")).toBeVisible()
+  await expect(dialog.getByText("1 to update")).toBeVisible()
+  await expect(dialog.getByText("1 invalid")).toBeVisible()
+
+  await dialog.getByRole("button", { name: "Import 1 valid rows" }).click()
+
+  // The result reports the counts and the Row failure by its file line.
+  await expect(dialog.getByText("1 updated", { exact: true })).toBeVisible()
+  await expect(dialog.getByText("1 failed", { exact: true })).toBeVisible()
+  const failureTable = dialog.getByRole("table")
+  await expect(failureTable.getByRole("row")).toHaveCount(2) // header + failure
+  await expect(failureTable.getByText("3")).toBeVisible()
+  await expect(
+    failureTable.getByText("No user matches this email.")
+  ).toBeVisible()
+
+  // The partial Import is notified with every Row failure in the description.
+  await expect(
+    page.getByText("Imported: 0 created, 1 updated, 1 failed")
+  ).toBeVisible()
+  await expect(
+    page.getByText("Line 3: No user matches this email.")
+  ).toBeVisible()
+
+  // The write sent every previewed row in apply mode.
+  expect(importRequests).toHaveLength(2)
+  expect(JSON.parse(importRequests[0]!)).toMatchObject({ dryRun: true })
+  expect(JSON.parse(importRequests[1]!)).toMatchObject({ dryRun: false })
+
+  await dialog.getByRole("button", { name: "Done" }).click()
+  await expect(dialog).toBeHidden()
+
+  // The list refetched: the valid update is visible in the table.
+  await page
+    .getByLabel("Search tasks")
+    .fill("Author the OpenAPI contract (imported)")
+  const updated = rowByText(page, "Author the OpenAPI contract (imported)")
+  await scrollRowIntoView(page, updated)
+  await expect(updated).toBeVisible()
+
+  await expect
+    .poll(async () => (await findImportEvent(messages))?.data)
+    .toEqual({ created: 0, updated: 1, failed: 1 })
+})
+
+test("an exported task edited and imported back updates the task", async ({
+  page,
+}) => {
+  const directory = await mkdtemp(join(tmpdir(), "tasks-import-round-trip-"))
+  const file = join(directory, "tasks.csv")
+
+  try {
+    await loginAs(page, "admin@example.com", "adminpass")
+
+    // Narrow the view to one stable Task so the round trip stays small.
+    await page.getByLabel("Search tasks").fill("Build the MSW mock")
+    await expect(page).toHaveURL(/[?&]q=/)
+    const row = rowByText(page, "Build the MSW mock")
+    await expect(row).toBeVisible()
+
+    const exported = await exportCurrentView(page)
+    expect(exported.rows).toHaveLength(1)
+    const original = exported.rows[0]!
+    expect(Object.keys(original)).toEqual(EXPORT_COLUMNS)
+    expect(original.id).toBeTruthy()
+
+    // Edit the downloaded file in this process, as a spreadsheet user would.
+    const edited = exported.rows.map((exportedRow) => ({
+      ...exportedRow,
+      title: `${exportedRow.title} (round trip)`,
+    }))
+    await writeFile(
+      file,
+      Papa.unparse(edited, { columns: EXPORT_COLUMNS, header: true }),
+      "utf8"
+    )
+
+    await page.getByRole("button", { name: "Import", exact: true }).click()
+    const dialog = page.getByRole("dialog")
+    await chooseCsvPath(page, file)
+
+    await expect(dialog.getByText("0 to create")).toBeVisible()
+    await expect(dialog.getByText("1 to update")).toBeVisible()
+    await dialog.getByRole("button", { name: "Import 1 valid rows" }).click()
+    await expect(dialog.getByText("1 updated", { exact: true })).toBeVisible()
+    await dialog.getByRole("button", { name: "Done" }).click()
+    await expect(dialog).toBeHidden()
+
+    // The filtered view still matches the edited title, now updated in the list.
+    const updated = rowByText(page, "Build the MSW mock (round trip)")
+    await scrollRowIntoView(page, updated)
+    await expect(updated).toBeVisible()
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
 })

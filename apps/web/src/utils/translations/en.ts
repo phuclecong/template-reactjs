@@ -105,6 +105,18 @@ export const en = {
       line: "Line",
       reason: "Reason",
       primary: "Import {{count}} valid rows",
+      applying: "Importing…",
+      applied: "Imported: {{created}} created, {{updated}} updated",
+      appliedWithFailures:
+        "Imported: {{created}} created, {{updated}} updated, {{failed}} failed",
+      applyFailed: "Import failed",
+      failedRows: "Row failures",
+      failureRow: "Line {{line}}: {{reason}}",
+      result: {
+        created: "{{count}} created",
+        updated: "{{count}} updated",
+        failed: "{{count}} failed",
+      },
       failed: "Import preview failed",
       reasons: {
         duplicate_id: "The id appears more than once in the file.",

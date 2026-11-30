@@ -104,6 +104,18 @@ export const vi: Translation = {
       line: "Dòng",
       reason: "Lý do",
       primary: "Nhập {{count}} dòng hợp lệ",
+      applying: "Đang nhập…",
+      applied: "Đã nhập: {{created}} đã tạo, {{updated}} đã cập nhật",
+      appliedWithFailures:
+        "Đã nhập: {{created}} đã tạo, {{updated}} đã cập nhật, {{failed}} thất bại",
+      applyFailed: "Nhập thất bại",
+      failedRows: "Các dòng thất bại",
+      failureRow: "Dòng {{line}}: {{reason}}",
+      result: {
+        created: "{{count}} đã tạo",
+        updated: "{{count}} đã cập nhật",
+        failed: "{{count}} thất bại",
+      },
       failed: "Không thể xem trước bản nhập",
       reasons: {
         duplicate_id: "Id xuất hiện nhiều hơn một lần trong tệp.",
