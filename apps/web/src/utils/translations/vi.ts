@@ -488,5 +488,6 @@ export const vi: Translation = {
   validation: {
     required: "Trường này là bắt buộc.",
     email: "Vui lòng nhập địa chỉ email hợp lệ.",
+    passwordMin: "Mật khẩu phải có ít nhất {{min}} ký tự.",
   },
 }

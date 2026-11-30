@@ -118,6 +118,15 @@ test("completes the reset journey from the sign-in link and rejects the consumed
   // The secret stays out of the rendered page.
   await expect(page.getByText(token ?? "")).toHaveCount(0)
 
+  // A password under the API's minimum is a field error, not a misleading
+  // "invalid link" failure: the form never sends it.
+  await page.getByLabel("New password").fill("short")
+  await page.getByRole("button", { name: "Reset password" }).click()
+  await expect(
+    page.getByText("Password must be at least 8 characters.")
+  ).toBeVisible()
+  await expect(page.getByText(INVALID_LINK)).toHaveCount(0)
+
   // A new password is accepted and sign-in shows the one-shot success notice.
   await page.getByLabel("New password").fill("journey-pass")
   await page.getByRole("button", { name: "Reset password" }).click()
