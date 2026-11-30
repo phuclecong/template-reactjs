@@ -1,5 +1,6 @@
 import { memo, useCallback, useMemo, useState } from "react"
 import { useTranslation } from "react-i18next"
+import { useCan } from "@refinedev/core"
 import type { ColumnDef, Row } from "@tanstack/react-table"
 import type { TaskRecord } from "@workspace/api/schemas"
 import {
@@ -23,15 +24,13 @@ import {
 } from "@/pages/tasks/components/task-badges"
 import { TasksBulkBar } from "@/pages/tasks/components/tasks-bulk-bar"
 import { TasksFilterBar } from "@/pages/tasks/components/tasks-filter-bar"
+import { TasksImportDialog } from "@/pages/tasks/components/tasks-import-dialog"
 import {
   prefetchTaskOverlay,
   taskOverlayLoaders,
 } from "@/pages/tasks/components/tasks-overlay-loaders"
 import { useTaskExport } from "@/pages/tasks/hooks/use-task-export"
-import {
-  canModifyTask,
-  useTaskRows,
-} from "@/pages/tasks/hooks/use-task-rows"
+import { canModifyTask, useTaskRows } from "@/pages/tasks/hooks/use-task-rows"
 import {
   TASK_COLUMN_WIDTHS,
   TASK_SKELETON_COLUMN_WIDTHS,
@@ -113,6 +112,13 @@ export function TasksTable({ currentUser }: { currentUser: CurrentUser }) {
   const { users, assigneeName } = useTaskRows()
   const formDialog = useDialog<TaskRecord>()
   const deleteDialog = useDialog<TaskRecord>()
+  const importDialog = useDialog()
+  // Import is the UI gate only; the endpoint independently returns 403.
+  const { data: canImportTask } = useCan({
+    resource: "tasks",
+    action: "import",
+  })
+  const canImport = canImportTask?.can === true
 
   // `version > 0` keeps the drawer mounted after its first open so Base UI can
   // run the slide-out transition. `close()` clears `data`, so remember the
@@ -281,6 +287,15 @@ export function TasksTable({ currentUser }: { currentUser: CurrentUser }) {
               ? t("tasks.export.exporting")
               : t("tasks.export.button")}
           </Button>
+          {canImport ? (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => importDialog.open()}
+            >
+              {t("tasks.import.button")}
+            </Button>
+          ) : null}
           <Button
             type="button"
             onClick={() => formDialog.open()}
@@ -337,6 +352,13 @@ export function TasksTable({ currentUser }: { currentUser: CurrentUser }) {
           onPageSizeChange: changePageSize,
         }}
       />
+
+      {canImport ? (
+        <TasksImportDialog
+          open={importDialog.isOpen}
+          onClose={importDialog.close}
+        />
+      ) : null}
 
       {formDialog.version > 0 ? (
         <RetryableLazy
