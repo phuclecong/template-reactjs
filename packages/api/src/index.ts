@@ -13,6 +13,7 @@ export {
 } from "./collections"
 export {
   getUserByAccessToken,
+  latestPendingResetToken,
   loginUser,
   refreshAccessToken,
   registerUser,

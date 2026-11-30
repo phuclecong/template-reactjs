@@ -1,12 +1,13 @@
 import { z } from "zod"
 
-import { signToken, verifyToken } from "./auth"
+import { signToken, verifyToken, type TokenClaims } from "./auth"
 import {
   RESET_TOKEN_TTL_MS,
   ensureSeedUsers,
   resetTokens,
   roles,
   users,
+  type ResetTokenEntity,
   type RoleStatus,
   type UserEntity,
 } from "./collections"
@@ -76,6 +77,18 @@ function passwordVersionOf(user: UserEntity): number {
   return user.passwordVersion ?? 0
 }
 
+/**
+ * True when a token's password version matches the User's current version.
+ * `verifyToken` normalizes an absent claim to zero, so a legacy token remains
+ * current for a User whose version is still zero.
+ */
+function isCurrentPasswordVersion(
+  claims: TokenClaims,
+  user: UserEntity
+): boolean {
+  return claims.passwordVersion === passwordVersionOf(user)
+}
+
 function authResponse(user: UserEntity): AuthResponseBody {
   const passwordVersion = passwordVersionOf(user)
   return {
@@ -111,7 +124,7 @@ export function getUserByAccessToken(
   if (!user) return null
   // A reset bumps the User's password version, so a token issued before it is
   // stale even though its signature still verifies.
-  if ((claims.passwordVersion ?? 0) !== passwordVersionOf(user)) return null
+  if (!isCurrentPasswordVersion(claims, user)) return null
   return user
 }
 
@@ -210,6 +223,25 @@ export async function requestPasswordReset(
 }
 
 /**
+ * The newest pending (not-yet-used) Reset token recorded for an address, or
+ * null when none exists. The address is normalized the same way as a request,
+ * and the lookup deliberately ignores `userId` so an unknown address's pending
+ * record resolves just like a live User's. This is the single token-lookup
+ * helper shared by the mock-only link and the smoke seam: the endpoint never
+ * returns the token because a real deployment delivers it by email.
+ */
+export function latestPendingResetToken(email: string): string | null {
+  const normalizedEmail = email.trim().toLowerCase()
+  let newest: ResetTokenEntity | null = null
+  for (const record of resetTokens.all()) {
+    if (record.usedAt) continue
+    if (record.email !== normalizedEmail) continue
+    if (!newest || record.createdAt > newest.createdAt) newest = record
+  }
+  return newest?.token ?? null
+}
+
+/**
  * Completes a Password reset from a delivered Reset token (ADR-0024). A valid
  * token sets the new password, records the User as its own last updater, and is
  * consumed so it cannot be replayed. Invalid, expired, used, superseded, and
@@ -275,7 +307,7 @@ export function refreshAccessToken(refreshToken: unknown): ServiceResult {
   const user = users.findFirst((query) => query.where({ id: claims.sub }))
   if (!user) return error("unauthorized", "Invalid refresh token.", 401)
   // Exchange fails once a reset has bumped the User's password version.
-  if ((claims.passwordVersion ?? 0) !== passwordVersionOf(user)) {
+  if (!isCurrentPasswordVersion(claims, user)) {
     return error("unauthorized", "Invalid refresh token.", 401)
   }
   return { status: 200, body: authResponse(user) }

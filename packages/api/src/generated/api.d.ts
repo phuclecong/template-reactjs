@@ -598,7 +598,7 @@ export interface components {
              */
             detail: string;
             /**
-             * @description Stable machine-readable code. One of validation_error, unauthorized, forbidden, not_found, conflict, too_many_requests, internal_error.
+             * @description Stable machine-readable code. One of validation_error, invalid_token, unauthorized, forbidden, not_found, conflict, too_many_requests, internal_error.
              * @example not_found
              */
             code?: string;

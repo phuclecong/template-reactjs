@@ -11,8 +11,8 @@ import {
 import { setupServer } from "msw/node"
 import {
   handlers,
+  latestPendingResetToken,
   resetDb,
-  resetTokens,
   roles,
   tasks,
   users,
@@ -197,12 +197,9 @@ describe("password reset", () => {
    * through HTTP, never against storage shape.
    */
   function deliveredToken(email: string): string {
-    const record = resetTokens
-      .all()
-      .filter((entry) => entry.email === email && !entry.usedAt)
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
-    if (!record) throw new Error(`No reset token was delivered for ${email}`)
-    return record.token
+    const token = latestPendingResetToken(email)
+    if (!token) throw new Error(`No reset token was delivered for ${email}`)
+    return token
   }
 
   /** Fakes `Date` only, so the mock's expiry comparison sees the test clock. */

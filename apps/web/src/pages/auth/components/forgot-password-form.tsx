@@ -27,12 +27,8 @@ function MockResetLink({ email }: { email: string }) {
     if (import.meta.env.VITE_API_URL) return
     let cancelled = false
     void (async () => {
-      const { resetTokens } = await import("@workspace/api/collections")
-      const newest = resetTokens
-        .all()
-        .filter((record) => record.email === email && !record.usedAt)
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
-      if (!cancelled) setToken(newest?.token ?? null)
+      const { latestPendingResetToken } = await import("@workspace/api/service")
+      if (!cancelled) setToken(latestPendingResetToken(email))
     })()
     return () => {
       cancelled = true
