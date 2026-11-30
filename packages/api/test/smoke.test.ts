@@ -9,6 +9,10 @@ import {
 } from "vitest"
 import { setupServer } from "msw/node"
 import { handlers, resetDb, roles, tasks, users } from "../src/index"
+import {
+  subscribeToTaskLiveEvents,
+  type TaskLiveEvent,
+} from "../src/live-events"
 
 // The read path interprets legacy date-only records as local midnight. Pin the
 // test process to UTC so the expected instants are deterministic.
@@ -2161,5 +2165,406 @@ describe("dashboard summary", () => {
     expect(after.totals.total).toBe(before.totals.total + 1)
     expect(after.totals.open).toBe(before.totals.open + 1)
     expect(after.totals.overdue).toBe(before.totals.overdue + 1)
+  })
+})
+
+interface ImportPlanEntry {
+  line: number
+  action: "create" | "update" | "invalid"
+  id?: string
+  reason?: string
+}
+
+interface ImportPreviewBody {
+  plan: ImportPlanEntry[]
+  summary: { create: number; update: number; invalid: number }
+}
+
+interface ImportResultEntry {
+  line: number
+  status: "created" | "updated" | "failed"
+  id?: string
+  reason?: string
+}
+
+interface ImportApplyBody {
+  results: ImportResultEntry[]
+  summary: { created: number; updated: number; failed: number }
+}
+
+describe("task import", () => {
+  it("dry-runs a mixed file without writing and returns a plan", async () => {
+    const { accessToken } = await login("admin@example.com", "adminpass")
+
+    const before = (await (
+      await api("/api/tasks", { token: accessToken })
+    ).json()) as Array<{ id: string; title: string }>
+
+    const res = await api("/api/tasks/import", {
+      method: "POST",
+      token: accessToken,
+      body: {
+        dryRun: true,
+        rows: [
+          {
+            line: 2,
+            title: "Imported create",
+            status: "todo",
+            priority: "high",
+          },
+          { line: 3, id: "tsk_001", title: "Imported update" },
+          { line: 4, id: "tsk_missing", title: "Ghost" },
+        ],
+      },
+    })
+    expect(res.status).toBe(200)
+
+    const body = (await res.json()) as ImportPreviewBody
+    expect(body.plan).toEqual([
+      { line: 2, action: "create" },
+      { line: 3, action: "update", id: "tsk_001" },
+      { line: 4, action: "invalid", reason: "not_found" },
+    ])
+    expect(body.summary).toEqual({ create: 1, update: 1, invalid: 1 })
+
+    const after = (await (
+      await api("/api/tasks", { token: accessToken })
+    ).json()) as Array<{ id: string; title: string }>
+    expect(after).toHaveLength(before.length)
+    expect(after.find((task) => task.id === "tsk_001")?.title).toBe(
+      "Author the OpenAPI contract"
+    )
+    expect(after.some((task) => task.title === "Imported create")).toBe(false)
+  })
+
+  it("applies a mixed file, creating and updating rows and reflecting them in the list", async () => {
+    const { accessToken } = await login("admin@example.com", "adminpass")
+
+    const res = await api("/api/tasks/import", {
+      method: "POST",
+      token: accessToken,
+      body: {
+        dryRun: false,
+        rows: [
+          {
+            line: 2,
+            title: "Imported task",
+            description: "",
+            status: "",
+            priority: "low",
+            assignee: "",
+            dueDate: "",
+          },
+          {
+            line: 3,
+            id: "tsk_001",
+            title: "Updated title",
+            status: "blocked",
+          },
+        ],
+      },
+    })
+    expect(res.status).toBe(200)
+
+    const body = (await res.json()) as ImportApplyBody
+    expect(body.summary).toEqual({ created: 1, updated: 1, failed: 0 })
+    expect(body.results[0]).toMatchObject({ line: 2, status: "created" })
+    const createdId = body.results[0]?.id
+    expect(createdId).toBeTruthy()
+    expect(body.results[1]).toEqual({
+      line: 3,
+      status: "updated",
+      id: "tsk_001",
+    })
+
+    const list = (await (
+      await api("/api/tasks", { token: accessToken })
+    ).json()) as Array<{
+      id: string
+      title: string
+      description: string | null
+      status: string
+      priority: string | null
+      assigneeId: string | null
+      dueDate: string | null
+    }>
+
+    expect(list.find((task) => task.id === createdId)).toMatchObject({
+      title: "Imported task",
+      description: null,
+      status: "todo",
+      priority: "low",
+      assigneeId: null,
+      dueDate: null,
+    })
+    expect(list.find((task) => task.id === "tsk_001")).toMatchObject({
+      title: "Updated title",
+      status: "blocked",
+    })
+  })
+
+  it("reports invalid rows with reasons in both modes", async () => {
+    const { accessToken } = await login("admin@example.com", "adminpass")
+    const rows = [
+      { line: 2, id: "tsk_missing", title: "Unknown id" },
+      { line: 3, id: "tsk_002", title: "First duplicate" },
+      { line: 4, id: "tsk_002", title: "Second duplicate" },
+      { line: 5, title: "Bad email", assignee: "nobody@example.com" },
+      { line: 6, title: "Bad status", status: "Done" },
+      { line: 7, title: "Bad priority", priority: "urgent" },
+      { line: 8, title: "Bad due date", dueDate: "2026-06-01" },
+      { line: 9, title: "   " },
+      { line: 10 },
+    ]
+
+    const preview = await api("/api/tasks/import", {
+      method: "POST",
+      token: accessToken,
+      body: { dryRun: true, rows },
+    })
+    expect(preview.status).toBe(200)
+    const plan = (await preview.json()) as ImportPreviewBody
+    expect(plan.plan).toEqual([
+      { line: 2, action: "invalid", reason: "not_found" },
+      { line: 3, action: "invalid", reason: "duplicate_id" },
+      { line: 4, action: "invalid", reason: "duplicate_id" },
+      { line: 5, action: "invalid", reason: "unknown_assignee" },
+      { line: 6, action: "invalid", reason: "invalid_status" },
+      { line: 7, action: "invalid", reason: "invalid_priority" },
+      { line: 8, action: "invalid", reason: "invalid_due_date" },
+      { line: 9, action: "invalid", reason: "invalid_title" },
+      { line: 10, action: "invalid", reason: "invalid_title" },
+    ])
+    expect(plan.summary).toEqual({ create: 0, update: 0, invalid: 9 })
+
+    const apply = await api("/api/tasks/import", {
+      method: "POST",
+      token: accessToken,
+      body: { dryRun: false, rows },
+    })
+    expect(apply.status).toBe(200)
+    const applied = (await apply.json()) as ImportApplyBody
+    expect(applied.summary).toEqual({ created: 0, updated: 0, failed: 9 })
+    expect(applied.results).toEqual([
+      { line: 2, status: "failed", reason: "not_found" },
+      { line: 3, status: "failed", reason: "duplicate_id" },
+      { line: 4, status: "failed", reason: "duplicate_id" },
+      { line: 5, status: "failed", reason: "unknown_assignee" },
+      { line: 6, status: "failed", reason: "invalid_status" },
+      { line: 7, status: "failed", reason: "invalid_priority" },
+      { line: 8, status: "failed", reason: "invalid_due_date" },
+      { line: 9, status: "failed", reason: "invalid_title" },
+      { line: 10, status: "failed", reason: "invalid_title" },
+    ])
+
+    const list = (await (
+      await api("/api/tasks", { token: accessToken })
+    ).json()) as Array<{ id: string; title: string }>
+    expect(list.find((task) => task.id === "tsk_002")?.title).toBe(
+      "Build the MSW mock"
+    )
+  })
+
+  it("takes todo for an empty status on create but rejects it on update", async () => {
+    const { accessToken } = await login("admin@example.com", "adminpass")
+
+    const created = await api("/api/tasks/import", {
+      method: "POST",
+      token: accessToken,
+      body: {
+        dryRun: false,
+        rows: [{ line: 2, title: "Create with blank status", status: "" }],
+      },
+    })
+    expect(created.status).toBe(200)
+    const createdBody = (await created.json()) as ImportApplyBody
+    expect(createdBody.summary).toEqual({ created: 1, updated: 0, failed: 0 })
+    const createdId = createdBody.results[0]?.id
+
+    const rejected = await api("/api/tasks/import", {
+      method: "POST",
+      token: accessToken,
+      body: {
+        dryRun: false,
+        rows: [{ line: 3, id: "tsk_001", status: "" }],
+      },
+    })
+    expect(rejected.status).toBe(200)
+    const rejectedBody = (await rejected.json()) as ImportApplyBody
+    expect(rejectedBody.summary).toEqual({ created: 0, updated: 0, failed: 1 })
+    expect(rejectedBody.results[0]).toEqual({
+      line: 3,
+      status: "failed",
+      reason: "invalid_status",
+    })
+
+    const list = (await (
+      await api("/api/tasks", { token: accessToken })
+    ).json()) as Array<{ id: string; title: string; status: string }>
+    expect(list.find((task) => task.id === createdId)?.status).toBe("todo")
+    expect(list.find((task) => task.id === "tsk_001")?.status).toBe("done")
+  })
+
+  it("clears optional cells on update, leaves omitted columns unchanged, and resolves an assignee email", async () => {
+    const { accessToken } = await login("admin@example.com", "adminpass")
+
+    const res = await api("/api/tasks/import", {
+      method: "POST",
+      token: accessToken,
+      body: {
+        dryRun: false,
+        rows: [
+          {
+            line: 2,
+            id: "tsk_001",
+            description: "",
+            priority: "",
+            assignee: "member@example.com",
+            dueDate: "2026-07-01T08:00:00+02:00",
+          },
+        ],
+      },
+    })
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as ImportApplyBody
+    expect(body.summary).toEqual({ created: 0, updated: 1, failed: 0 })
+    expect(body.results[0]).toEqual({
+      line: 2,
+      status: "updated",
+      id: "tsk_001",
+    })
+
+    const list = (await (
+      await api("/api/tasks", { token: accessToken })
+    ).json()) as Array<{
+      id: string
+      title: string
+      description: string | null
+      status: string
+      priority: string | null
+      assigneeId: string | null
+      dueDate: string | null
+    }>
+    expect(list.find((task) => task.id === "tsk_001")).toMatchObject({
+      title: "Author the OpenAPI contract",
+      status: "done",
+      description: null,
+      priority: null,
+      assigneeId: "usr_member",
+      dueDate: "2026-07-01T06:00:00.000Z",
+    })
+
+    const cleared = await api("/api/tasks/import", {
+      method: "POST",
+      token: accessToken,
+      body: {
+        dryRun: false,
+        rows: [{ line: 2, id: "tsk_001", dueDate: "", assignee: "" }],
+      },
+    })
+    expect(cleared.status).toBe(200)
+    expect(((await cleared.json()) as ImportApplyBody).summary).toEqual({
+      created: 0,
+      updated: 1,
+      failed: 0,
+    })
+
+    const afterClear = (await (
+      await api("/api/tasks", { token: accessToken })
+    ).json()) as Array<{
+      id: string
+      dueDate: string | null
+      assigneeId: string | null
+    }>
+    expect(afterClear.find((task) => task.id === "tsk_001")).toMatchObject({
+      dueDate: null,
+      assigneeId: null,
+    })
+  })
+
+  it("requires authentication (401) and forbids members (403)", async () => {
+    const anonymous = await api("/api/tasks/import", {
+      method: "POST",
+      body: { dryRun: true, rows: [] },
+    })
+    expect(anonymous.status).toBe(401)
+
+    const { accessToken } = await login("member@example.com", "memberpass")
+    const member = await api("/api/tasks/import", {
+      method: "POST",
+      token: accessToken,
+      body: { dryRun: true, rows: [{ line: 2, title: "Not allowed" }] },
+    })
+    expect(member.status).toBe(403)
+  })
+
+  it("rejects an import over 5,000 rows or 5 MB with 400", async () => {
+    const { accessToken } = await login("admin@example.com", "adminpass")
+
+    const rows = Array.from({ length: 5001 }, (_, index) => ({
+      line: index + 2,
+      title: `Row ${index}`,
+    }))
+    const tooManyRows = await api("/api/tasks/import", {
+      method: "POST",
+      token: accessToken,
+      body: { dryRun: true, rows },
+    })
+    expect(tooManyRows.status).toBe(400)
+
+    const tooLarge = await api("/api/tasks/import", {
+      method: "POST",
+      token: accessToken,
+      body: {
+        dryRun: true,
+        rows: [
+          {
+            line: 2,
+            title: "Huge",
+            description: "x".repeat(5 * 1024 * 1024),
+          },
+        ],
+      },
+    })
+    expect(tooLarge.status).toBe(400)
+  })
+
+  it("publishes batched created and updated Live events only on apply", async () => {
+    const { accessToken } = await login("admin@example.com", "adminpass")
+    const events: TaskLiveEvent[] = []
+    const unsubscribe = subscribeToTaskLiveEvents((event) => events.push(event))
+
+    try {
+      const body = {
+        rows: [
+          { line: 2, title: "Live create" },
+          { line: 3, id: "tsk_001", title: "Live update" },
+        ],
+      }
+
+      const preview = await api("/api/tasks/import", {
+        method: "POST",
+        token: accessToken,
+        body: { ...body, dryRun: true },
+      })
+      expect(preview.status).toBe(200)
+      expect(events).toHaveLength(0)
+
+      const apply = await api("/api/tasks/import", {
+        method: "POST",
+        token: accessToken,
+        body: { ...body, dryRun: false },
+      })
+      expect(apply.status).toBe(200)
+
+      expect(events).toHaveLength(2)
+      const created = events.find((event) => event.type === "created")
+      const updated = events.find((event) => event.type === "updated")
+      expect(created?.channel).toBe("resources/tasks")
+      expect(created?.payload.ids).toHaveLength(1)
+      expect(updated?.payload.ids).toEqual(["tsk_001"])
+    } finally {
+      unsubscribe()
+    }
   })
 })
