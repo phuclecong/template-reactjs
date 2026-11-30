@@ -32,6 +32,7 @@ import {
   refreshAccessToken,
   registerUser,
   requestPasswordReset,
+  resetPassword,
   toPublicUser,
   type ServiceResult,
 } from "./service"
@@ -1226,6 +1227,15 @@ export const dataHandlers = [
     // The contract promises an empty body so the token can never leak through
     // the response, including on the accepted path.
     if (result.status === 202) return new HttpResponse(null, { status: 202 })
+    return respond(result)
+  }),
+
+  http.post("*/api/auth/reset-password", async ({ request }) => {
+    const body = await readJson(request)
+    const result = await resetPassword(body?.token, body?.newPassword)
+    // The contract promises no body on success, so the consumed token cannot
+    // leak back through the response.
+    if (result.status === 204) return new HttpResponse(null, { status: 204 })
     return respond(result)
   }),
 

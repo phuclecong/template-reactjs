@@ -44,6 +44,8 @@ export const vi: Translation = {
     noAccount: "Chưa có tài khoản?",
     register: "Đăng ký",
     forgotPassword: "Quên mật khẩu?",
+    passwordResetSuccess:
+      "Mật khẩu của bạn đã được đặt lại. Hãy đăng nhập bằng mật khẩu mới.",
     failed: "Đăng nhập thất bại.",
   },
   forgotPassword: {
@@ -58,6 +60,16 @@ export const vi: Translation = {
       title: "Kiểm tra hộp thư",
       body: "Nếu tồn tại tài khoản với địa chỉ email đó, bạn sẽ sớm nhận được liên kết đặt lại mật khẩu.",
     },
+    mockResetLink: "Mở liên kết đặt lại (bản demo)",
+  },
+  resetPassword: {
+    title: "Đặt lại mật khẩu",
+    description: "Chọn mật khẩu mới cho tài khoản của bạn.",
+    newPassword: "Mật khẩu mới",
+    submit: "Đặt lại mật khẩu",
+    invalidToken:
+      "Liên kết đặt lại này không hợp lệ hoặc đã hết hạn. Hãy yêu cầu liên kết mới để tiếp tục.",
+    requestNew: "Yêu cầu liên kết đặt lại mới",
   },
   register: {
     title: "Đăng ký",

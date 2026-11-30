@@ -45,6 +45,8 @@ export const en = {
     noAccount: "No account?",
     register: "Register",
     forgotPassword: "Forgot password?",
+    passwordResetSuccess:
+      "Your password has been reset. Sign in with your new password.",
     failed: "Sign in failed.",
   },
   forgotPassword: {
@@ -59,6 +61,16 @@ export const en = {
       title: "Check your inbox",
       body: "If an account exists for that email address, you'll receive a password reset link shortly.",
     },
+    mockResetLink: "Open the reset link (demo)",
+  },
+  resetPassword: {
+    title: "Reset password",
+    description: "Choose a new password for your account.",
+    newPassword: "New password",
+    submit: "Reset password",
+    invalidToken:
+      "This reset link is invalid or has expired. Request a new link to continue.",
+    requestNew: "Request a new reset link",
   },
   register: {
     title: "Register",

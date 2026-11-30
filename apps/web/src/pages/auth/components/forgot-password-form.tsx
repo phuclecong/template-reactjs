@@ -1,13 +1,58 @@
 import { Link } from "react-router-dom"
 import { useTranslation } from "react-i18next"
 import { useForgotPassword } from "@refinedev/core"
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { Controller, useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { z } from "zod"
 import { Button } from "@workspace/ui/components/button"
 import { Field, FieldError, FieldLabel } from "@workspace/ui/components/field"
 import { Input } from "@workspace/ui/components/input"
+
+/**
+ * Mock-build-only affordance. A real deployment delivers the Reset token by
+ * email, which this template does not have. When the in-browser mock is in use
+ * (`VITE_API_URL` unset at compile time) the tab that submitted the address can
+ * read the newest pending token from the persisted store and offer a link to
+ * the reset page. The `VITE_API_URL` check and the dynamic import live together
+ * so the real-backend build folds the branch away and never bundles the
+ * collections. Because the store is persisted, the produced link also works
+ * when opened in another tab.
+ */
+function MockResetLink({ email }: { email: string }) {
+  const { t } = useTranslation()
+  const [token, setToken] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (import.meta.env.VITE_API_URL) return
+    let cancelled = false
+    void (async () => {
+      const { resetTokens } = await import("@workspace/api/collections")
+      const newest = resetTokens
+        .all()
+        .filter((record) => record.email === email && !record.usedAt)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
+      if (!cancelled) setToken(newest?.token ?? null)
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [email])
+
+  if (import.meta.env.VITE_API_URL) return null
+  if (!token) return null
+
+  return (
+    <p>
+      <Link
+        to={`/reset-password?token=${encodeURIComponent(token)}`}
+        className="text-primary underline"
+      >
+        {t("forgotPassword.mockResetLink")}
+      </Link>
+    </p>
+  )
+}
 
 /**
  * Requests a Reset token through Refine's `useForgotPassword`. The success
@@ -18,6 +63,7 @@ import { Input } from "@workspace/ui/components/input"
 export function ForgotPasswordForm() {
   const { t } = useTranslation()
   const [submitted, setSubmitted] = useState(false)
+  const [submittedEmail, setSubmittedEmail] = useState("")
   const [error, setError] = useState<string | null>(null)
 
   const schema = useMemo(
@@ -67,6 +113,9 @@ export function ForgotPasswordForm() {
 
   function onSubmit(values: ForgotPasswordValues) {
     setError(null)
+    // The API normalizes the address the same way; keep the two in step so the
+    // mock affordance looks up the record that was actually recorded.
+    setSubmittedEmail(values.email.trim().toLowerCase())
     forgotPassword(values)
   }
 
@@ -80,6 +129,7 @@ export function ForgotPasswordForm() {
           <p role="status" className="text-muted-foreground">
             {t("forgotPassword.confirmation.body")}
           </p>
+          <MockResetLink email={submittedEmail} />
           <p>
             <Link to="/login" className="text-primary underline">
               {t("forgotPassword.backToSignIn")}

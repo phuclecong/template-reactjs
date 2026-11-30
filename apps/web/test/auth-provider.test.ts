@@ -2,13 +2,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { PublicUser } from "@workspace/api/service"
 
-const { login, register, forgotPassword } = vi.hoisted(() => ({
+const { login, register, forgotPassword, resetPassword } = vi.hoisted(() => ({
   login: vi.fn(),
   register: vi.fn(),
   forgotPassword: vi.fn(),
+  resetPassword: vi.fn(),
 }))
 
-vi.mock("@/utils/auth-client", () => ({ login, register, forgotPassword }))
+vi.mock("@/utils/auth-client", () => ({
+  login,
+  register,
+  forgotPassword,
+  resetPassword,
+}))
 
 import {
   authProvider,
@@ -251,5 +257,52 @@ describe("authProvider", () => {
     expect(result?.error).toBeInstanceOf(Error)
     expect(getAuthToken()).toBe("mock.access")
     expect(getAuthUser()?.id).toBe("usr_1")
+  })
+
+  it("updatePassword maps a 204 to success and clears the in-memory and persisted session", async () => {
+    login.mockResolvedValue({ status: 200, body: authBody() })
+    await authProvider.login({ email: "a@b.c", password: "x" })
+    expect(getAuthToken()).toBe("mock.access")
+    expect(sessionStorage.getItem("auth.session")).not.toBeNull()
+
+    resetPassword.mockResolvedValue({ status: 204, body: null })
+
+    const result = await authProvider.updatePassword?.({
+      token: "reset-token",
+      newPassword: "brand-new-pass",
+    })
+
+    expect(resetPassword).toHaveBeenCalledWith("reset-token", "brand-new-pass")
+    expect(result?.success).toBe(true)
+    expect(getAuthToken()).toBeNull()
+    expect(getAuthUser()).toBeNull()
+    expect(sessionStorage.getItem("auth.session")).toBeNull()
+  })
+
+  it("updatePassword surfaces invalid_token without altering the session", async () => {
+    login.mockResolvedValue({ status: 200, body: authBody() })
+    await authProvider.login({ email: "a@b.c", password: "x" })
+
+    resetPassword.mockResolvedValue({
+      status: 400,
+      body: {
+        code: "invalid_token",
+        message: "This reset link is invalid or has expired.",
+      },
+    })
+
+    const result = await authProvider.updatePassword?.({
+      token: "stale-token",
+      newPassword: "brand-new-pass",
+    })
+
+    expect(result?.success).toBe(false)
+    expect(result?.error).toBeInstanceOf(Error)
+    expect(result?.error?.message).toBe(
+      "This reset link is invalid or has expired."
+    )
+    expect(getAuthToken()).toBe("mock.access")
+    expect(getAuthUser()?.id).toBe("usr_1")
+    expect(sessionStorage.getItem("auth.session")).not.toBeNull()
   })
 })

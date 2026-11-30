@@ -17,6 +17,7 @@ export {
   refreshAccessToken,
   registerUser,
   requestPasswordReset,
+  resetPassword,
   toPublicUser,
 } from "./service"
 export type { AuthResponseBody, PublicUser, ServiceResult } from "./service"

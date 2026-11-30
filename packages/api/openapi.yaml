@@ -145,6 +145,33 @@ paths:
         "429":
           $ref: "#/components/responses/TooManyRequests"
 
+  /auth/reset-password:
+    post:
+      tags: [auth]
+      operationId: resetPassword
+      summary: Complete a Password reset with a Reset token
+      description: >-
+        Sets a new password for the User the Reset token authorises and consumes
+        the token. The token is single-use, valid for 30 minutes, and only the
+        newest requested token is accepted. An invalid, expired, used, or
+        superseded token returns 400 with `invalid_token`; a blank password
+        returns 400 with `validation_error`. The response carries no body and
+        never starts a session.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResetPasswordRequest"
+      responses:
+        "204":
+          description: Password reset. The Reset token is consumed.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
   /events:
     get:
       tags: [events]
@@ -1386,6 +1413,16 @@ components:
         email:
           type: string
           format: email
+    ResetPasswordRequest:
+      type: object
+      required: [token, newPassword]
+      properties:
+        token:
+          type: string
+          description: The opaque Reset token delivered in the reset link.
+        newPassword:
+          type: string
+          format: password
     AuthResponse:
       type: object
       required: [accessToken, refreshToken, user]

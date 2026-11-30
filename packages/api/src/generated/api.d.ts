@@ -101,6 +101,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/reset-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Complete a Password reset with a Reset token
+         * @description Sets a new password for the User the Reset token authorises and consumes the token. The token is single-use, valid for 30 minutes, and only the newest requested token is accepted. An invalid, expired, used, or superseded token returns 400 with `invalid_token`; a blank password returns 400 with `validation_error`. The response carries no body and never starts a session.
+         */
+        post: operations["resetPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/events": {
         parameters: {
             query?: never;
@@ -629,6 +649,12 @@ export interface components {
             /** Format: email */
             email: string;
         };
+        ResetPasswordRequest: {
+            /** @description The opaque Reset token delivered in the reset link. */
+            token: string;
+            /** Format: password */
+            newPassword: string;
+        };
         AuthResponse: {
             accessToken: string;
             refreshToken: string;
@@ -978,6 +1004,30 @@ export interface operations {
         responses: {
             /** @description Accepted. The response carries no body whether or not an account exists for the address. */
             202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    resetPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResetPasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description Password reset. The Reset token is consumed. */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
