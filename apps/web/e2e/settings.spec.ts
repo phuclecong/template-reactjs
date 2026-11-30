@@ -41,25 +41,20 @@ test("currency formats as USD for English and zero-decimal VND for Vietnamese", 
   await expect(page.getByText(/1\.234\.568\s*₫/)).toBeVisible()
 })
 
-test("updating the password invalidates the old password", async ({ page }) => {
-  await login(page, "member@example.com", "memberpass")
+test("no longer offers password change", async ({ page }) => {
+  await login(page, "admin@example.com", "adminpass")
   await page.goto("/settings")
 
-  await page.getByLabel("Current password").fill("memberpass")
-  await page.getByLabel("New password").fill("newpass123")
-  await page.getByRole("button", { name: "Update password" }).click()
-  await expect(page.getByText("Password updated")).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible()
 
-  // The old password no longer works as the current password.
-  await page.getByLabel("Current password").fill("memberpass")
-  await page.getByLabel("New password").fill("another123")
-  await page.getByRole("button", { name: "Update password" }).click()
-  await expect(page.getByText("Failed to update password")).toBeVisible()
-
-  // The new password works.
-  await page.getByLabel("Current password").fill("newpass123")
-  await page.getByLabel("New password").fill("finalpass123")
-  await page.getByRole("button", { name: "Update password" }).click()
-  // The earlier success toast may still be on screen; target the newest one.
-  await expect(page.getByText("Password updated").last()).toBeVisible()
+  // Password change lives on the Profile page now; Settings keeps only its
+  // theme, locale, and currency preferences.
+  await expect(
+    page.getByRole("heading", { name: "Change password" })
+  ).toHaveCount(0)
+  await expect(page.getByLabel("Current password")).toHaveCount(0)
+  await expect(page.getByLabel("New password")).toHaveCount(0)
+  await expect(
+    page.getByRole("button", { name: "Update password" })
+  ).toHaveCount(0)
 })

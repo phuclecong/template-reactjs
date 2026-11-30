@@ -221,7 +221,7 @@ export function ProfilePageSkeleton() {
   )
 }
 
-/** Form-shaped skeleton for the Settings route chunk. */
+/** Settings shape: a page heading and the three preference sections. */
 export function SettingsPageSkeleton() {
   const { t } = useTranslation()
 
@@ -238,13 +238,6 @@ export function SettingsPageSkeleton() {
           </div>
         </div>
       ))}
-      <div className="flex flex-col gap-2" aria-hidden="true">
-        <Bar height={20} width={144} />
-        <Skeleton className="h-8 w-full" />
-        <Skeleton className="h-8 w-full" />
-        <Skeleton className="h-8 w-full" />
-        <Bar height={32} width={144} />
-      </div>
       <LoadingAnnouncement label={t("common.loading")} />
     </div>
   )

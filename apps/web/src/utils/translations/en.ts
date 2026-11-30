@@ -426,6 +426,14 @@ export const en = {
     saveSuccess: "Profile updated",
     saveFailed: "Failed to update profile",
     nameMax: "Name must be at most 100 characters.",
+    password: {
+      title: "Change password",
+      current: "Current password",
+      new: "New password",
+      submit: "Update password",
+      success: "Password updated",
+      failed: "Failed to update password",
+    },
   },
   settings: {
     title: "Settings",
@@ -443,14 +451,6 @@ export const en = {
     currency: {
       title: "Currency",
       sampleLabel: "Sample amount",
-    },
-    password: {
-      title: "Change password",
-      current: "Current password",
-      new: "New password",
-      submit: "Update password",
-      success: "Password updated",
-      failed: "Failed to update password",
     },
   },
   error: {
