@@ -29,6 +29,7 @@ export const vi: Translation = {
       users: "Người dùng",
       roles: "Vai trò",
       settings: "Cài đặt",
+      profile: "Hồ sơ",
     },
     section: {
       manage: "Quản lý",
@@ -411,6 +412,17 @@ export const vi: Translation = {
       unassigned: "Không ưu tiên",
     },
     unassigned: "Chưa giao",
+  },
+  profile: {
+    editProfile: "Chỉnh sửa hồ sơ",
+    title: "Chỉnh sửa hồ sơ",
+    details: "Hồ sơ",
+    name: "Tên",
+    email: "Email",
+    role: "Vai trò",
+    loading: "Đang tải hồ sơ…",
+    error: "Không thể tải hồ sơ của bạn.",
+    retry: "Thử lại",
   },
   settings: {
     title: "Cài đặt",

@@ -11,6 +11,7 @@ import {
   LogOutIcon,
   SettingsIcon,
   ShieldIcon,
+  UserIcon,
   UsersIcon,
 } from "lucide-react"
 import {
@@ -197,6 +198,14 @@ export function AppSidebar({
                   </DropdownMenuLabel>
                 </DropdownMenuGroup>
                 <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  render={
+                    <IntentLink to="/profile" onClick={handleNavigate} />
+                  }
+                >
+                  <UserIcon />
+                  {t("profile.editProfile")}
+                </DropdownMenuItem>
                 <DropdownMenuItem disabled={isPending} onClick={handleLogout}>
                   <LogOutIcon />
                   {t("shell.signOut")}

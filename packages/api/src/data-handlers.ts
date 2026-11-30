@@ -1205,6 +1205,12 @@ export const dataHandlers = [
   }),
 
   // ---- users ----
+  http.get("*/api/users/me", ({ request }) => {
+    const caller = getAuthUser(request)
+    if (!caller) return fail("unauthorized", "Authentication required.", 401)
+    return ok(toPublicUser(caller))
+  }),
+
   http.get("*/api/users", ({ request }) => listUsers(request)),
 
   http.patch("*/api/users/:id/role", async ({ request, params }) => {

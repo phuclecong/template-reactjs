@@ -7,6 +7,7 @@ const loads = vi.hoisted(() => ({
   tasks: 0,
   users: 0,
   settings: 0,
+  profile: 0,
 }))
 
 const ensureMockWorker = vi.hoisted(() => vi.fn(async () => {}))
@@ -40,6 +41,10 @@ vi.mock("@/routes/settings", () => {
   loads.settings += 1
   return { SettingsPage: page() }
 })
+vi.mock("@/routes/profile", () => {
+  loads.profile += 1
+  return { ProfilePage: page() }
+})
 
 import { prefetchRoute, routeLoaders } from "@/routes/route-loaders"
 
@@ -56,6 +61,7 @@ describe("route loaders", () => {
       tasks: 0,
       users: 0,
       settings: 0,
+      profile: 0,
     })
     expect(ensureMockWorker).not.toHaveBeenCalled()
   })
@@ -69,6 +75,16 @@ describe("route loaders", () => {
     expect(loads.dashboard).toBe(0)
     expect(loads.login).toBe(0)
     expect(loads.register).toBe(0)
+    expect(loads.profile).toBe(0)
+  })
+
+  it("prefetches the profile route chunk", async () => {
+    await prefetchRoute("/profile")
+
+    expect(loads.profile).toBe(1)
+
+    const module = await routeLoaders["/profile"]()
+    expect(typeof module.default).toBe("function")
   })
 
   it("leaves worker startup to the first /api request, not route loading", async () => {
