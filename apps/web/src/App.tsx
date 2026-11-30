@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { BrowserRouter, Route, Routes } from "react-router-dom"
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom"
 
 import { RetryableLazy } from "@/components/retryable-lazy"
 import { ThemeProvider } from "@/components/theme-provider"
@@ -44,6 +44,9 @@ export function App() {
       <ThemeProvider>
         <Providers>
           <Routes>
+            {/* Default entry point; ProtectedRoute bounces unauthenticated
+                visitors on to /login. */}
+            <Route path="/" element={<Navigate to="/dashboard" replace />} />
             <Route element={<RedirectIfAuthed />}>
               <Route
                 path="/login"

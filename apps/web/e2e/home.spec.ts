@@ -2,6 +2,18 @@ import { expect, test } from "@playwright/test"
 
 import { login } from "./helpers"
 
+test("/ redirects to /dashboard once signed in", async ({ page }) => {
+  await login(page, "admin@example.com", "adminpass")
+
+  await page.goto("/")
+  await expect(page).toHaveURL(/\/dashboard$/)
+})
+
+test("/ redirects an unauthenticated visitor to /login", async ({ page }) => {
+  await page.goto("/")
+  await expect(page).toHaveURL(/\/login$/)
+})
+
 test("/dashboard is the home with the shell, heading, and Task summary", async ({
   page,
 }) => {
