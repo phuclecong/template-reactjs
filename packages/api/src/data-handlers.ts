@@ -3,11 +3,15 @@ import {
   dateTimeSchema,
   dueDateWriteSchema,
   roles,
+  taskImportRequestSchema,
   tasks,
   users,
   type RoleEntity,
   type RoleStatus,
   type TaskEntity,
+  type TaskImportPlanEntry,
+  type TaskImportResultEntry,
+  type TaskImportRow,
   type TaskPriority,
   type TaskStatus,
   type UserEntity,
@@ -891,6 +895,294 @@ async function bulkDeleteRoles(request: Request): Promise<Response> {
   return ok({ deleted, failed })
 }
 
+/** Limits for a Task Import, re-checked here even though the dialog enforces them. */
+const TASK_IMPORT_MAX_ROWS = 5000
+const TASK_IMPORT_MAX_BYTES = 5 * 1024 * 1024
+
+type ImportCreateData = {
+  title: string
+  description: string | null
+  status: TaskStatus
+  priority: TaskPriority | null
+  assigneeId: string | null
+  dueDate: string | null
+}
+
+type ImportUpdateData = {
+  title?: string
+  description?: string | null
+  status?: TaskStatus
+  priority?: TaskPriority | null
+  assigneeId?: string | null
+  dueDate?: string | null
+}
+
+type ImportClassification =
+  | { line: number; action: "create"; data: ImportCreateData }
+  | {
+      line: number
+      action: "update"
+      id: string
+      target: TaskEntity
+      data: ImportUpdateData
+    }
+  | { line: number; action: "invalid"; reason: string }
+
+function isEmptyImportCell(value: string): boolean {
+  return value.trim() === ""
+}
+
+function findUserByEmail(email: string): UserEntity | undefined {
+  const needle = email.trim().toLowerCase()
+  return users.all().find((user) => user.email.toLowerCase() === needle)
+}
+
+function classifyImportRow(
+  row: TaskImportRow,
+  idCounts: ReadonlyMap<string, number>
+): ImportClassification {
+  const has = (column: keyof TaskImportRow): boolean =>
+    Object.prototype.hasOwnProperty.call(row, column)
+
+  const rawId = row.id
+  const updateId =
+    rawId !== undefined && !isEmptyImportCell(rawId) ? rawId : undefined
+  let target: TaskEntity | undefined
+
+  if (updateId !== undefined) {
+    if ((idCounts.get(updateId) ?? 0) > 1) {
+      return { line: row.line, action: "invalid", reason: "duplicate_id" }
+    }
+    target = tasks.findFirst((query) => query.where({ id: updateId }))
+    if (!target) {
+      return { line: row.line, action: "invalid", reason: "not_found" }
+    }
+  }
+  const isUpdate = updateId !== undefined
+
+  let title: string | undefined
+  if (has("title")) {
+    const raw = row.title ?? ""
+    if (isEmptyImportCell(raw)) {
+      return { line: row.line, action: "invalid", reason: "invalid_title" }
+    }
+    title = raw
+  } else if (!isUpdate) {
+    return { line: row.line, action: "invalid", reason: "invalid_title" }
+  }
+
+  let status: TaskStatus | undefined
+  if (has("status")) {
+    const raw = row.status ?? ""
+    if (isEmptyImportCell(raw)) {
+      if (isUpdate) {
+        return { line: row.line, action: "invalid", reason: "invalid_status" }
+      }
+      status = "todo"
+    } else if (!isStatus(raw)) {
+      return { line: row.line, action: "invalid", reason: "invalid_status" }
+    } else {
+      status = raw
+    }
+  } else if (!isUpdate) {
+    status = "todo"
+  }
+
+  let priority: TaskPriority | null | undefined
+  if (has("priority")) {
+    const raw = row.priority ?? ""
+    if (isEmptyImportCell(raw)) {
+      priority = null
+    } else if (!isPriority(raw)) {
+      return { line: row.line, action: "invalid", reason: "invalid_priority" }
+    } else {
+      priority = raw
+    }
+  }
+
+  let description: string | null | undefined
+  if (has("description")) {
+    const raw = row.description ?? ""
+    description = isEmptyImportCell(raw) ? null : raw
+  }
+
+  let assigneeId: string | null | undefined
+  if (has("assignee")) {
+    const raw = row.assignee ?? ""
+    if (isEmptyImportCell(raw)) {
+      assigneeId = null
+    } else {
+      const assignee = findUserByEmail(raw)
+      if (!assignee) {
+        return { line: row.line, action: "invalid", reason: "unknown_assignee" }
+      }
+      assigneeId = assignee.id
+    }
+  }
+
+  let dueDate: string | null | undefined
+  if (has("dueDate")) {
+    const raw = row.dueDate ?? ""
+    if (isEmptyImportCell(raw)) {
+      dueDate = null
+    } else {
+      const parsed = dueDateWriteSchema.safeParse(raw)
+      if (!parsed.success) {
+        return { line: row.line, action: "invalid", reason: "invalid_due_date" }
+      }
+      dueDate = normalizeDueDateInstant(parsed.data)
+    }
+  }
+
+  if (updateId !== undefined && target) {
+    const data: ImportUpdateData = {}
+    if (has("title")) data.title = title
+    if (has("description")) data.description = description
+    if (has("status")) data.status = status
+    if (has("priority")) data.priority = priority
+    if (has("assignee")) data.assigneeId = assigneeId
+    if (has("dueDate")) data.dueDate = dueDate
+    return { line: row.line, action: "update", id: updateId, target, data }
+  }
+
+  return {
+    line: row.line,
+    action: "create",
+    data: {
+      title: title as string,
+      description: description ?? null,
+      status: status as TaskStatus,
+      priority: priority ?? null,
+      assigneeId: assigneeId ?? null,
+      dueDate: dueDate ?? null,
+    },
+  }
+}
+
+function classifyImportRows(rows: TaskImportRow[]): ImportClassification[] {
+  const idCounts = new Map<string, number>()
+  for (const row of rows) {
+    if (row.id !== undefined && !isEmptyImportCell(row.id)) {
+      idCounts.set(row.id, (idCounts.get(row.id) ?? 0) + 1)
+    }
+  }
+  return rows.map((row) => classifyImportRow(row, idCounts))
+}
+
+function toPlanEntry(item: ImportClassification): TaskImportPlanEntry {
+  if (item.action === "invalid") {
+    return { line: item.line, action: "invalid", reason: item.reason }
+  }
+  if (item.action === "update") {
+    return { line: item.line, action: "update", id: item.id }
+  }
+  return { line: item.line, action: "create" }
+}
+
+/**
+ * Classifies parsed CSV rows and either returns the preview plan or applies
+ * the valid rows best-effort. Both modes share `classifyImportRows`, so the
+ * preview cannot disagree with the write.
+ */
+async function importTasks(request: Request): Promise<Response> {
+  const actor = getAuthUser(request)
+  if (!actor) return fail("unauthorized", "Authentication required.", 401)
+  if (!isAdministrator(actor)) {
+    return fail("forbidden", "Admin role required.", 403)
+  }
+
+  const rawBody = await request.text()
+  if (new TextEncoder().encode(rawBody).byteLength > TASK_IMPORT_MAX_BYTES) {
+    return fail("payload_too_large", "An import is limited to 5 MB.", 400)
+  }
+
+  let body: unknown
+  try {
+    body = JSON.parse(rawBody)
+  } catch {
+    return fail("invalid_request", "A JSON body is required.", 400)
+  }
+
+  const parsed = taskImportRequestSchema.safeParse(body)
+  if (!parsed.success) {
+    return fail(
+      "invalid_request",
+      "A dryRun flag and a rows array are required.",
+      400
+    )
+  }
+  if (parsed.data.rows.length > TASK_IMPORT_MAX_ROWS) {
+    return fail("too_many_rows", "An import is limited to 5,000 rows.", 400)
+  }
+
+  const classifications = classifyImportRows(parsed.data.rows)
+
+  if (parsed.data.dryRun) {
+    const plan = classifications.map(toPlanEntry)
+    const summary = { create: 0, update: 0, invalid: 0 }
+    for (const entry of plan) {
+      if (entry.action === "create") summary.create += 1
+      else if (entry.action === "update") summary.update += 1
+      else summary.invalid += 1
+    }
+    return ok({ plan, summary })
+  }
+
+  const results: TaskImportResultEntry[] = []
+  const createdIds: string[] = []
+  const updatedIds: string[] = []
+  let created = 0
+  let updated = 0
+  let failed = 0
+
+  for (const item of classifications) {
+    if (item.action === "invalid") {
+      results.push({ line: item.line, status: "failed", reason: item.reason })
+      failed += 1
+      continue
+    }
+
+    const timestamp = new Date().toISOString()
+    if (item.action === "create") {
+      const task = await tasks.create({
+        id: `tsk_${crypto.randomUUID()}`,
+        ...item.data,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      })
+      results.push({ line: item.line, status: "created", id: task.id })
+      createdIds.push(task.id)
+      created += 1
+      continue
+    }
+
+    await tasks.update(item.target, {
+      data(draft) {
+        if (item.data.title !== undefined) draft.title = item.data.title
+        if (item.data.description !== undefined) {
+          draft.description = item.data.description
+        }
+        if (item.data.status !== undefined) draft.status = item.data.status
+        if (item.data.priority !== undefined)
+          draft.priority = item.data.priority
+        if (item.data.assigneeId !== undefined) {
+          draft.assigneeId = item.data.assigneeId
+        }
+        if (item.data.dueDate !== undefined) draft.dueDate = item.data.dueDate
+        draft.updatedAt = timestamp
+      },
+      strict: true,
+    })
+    results.push({ line: item.line, status: "updated", id: item.id })
+    updatedIds.push(item.id)
+    updated += 1
+  }
+
+  publishTaskLiveEvent("created", createdIds)
+  publishTaskLiveEvent("updated", updatedIds)
+  return ok({ results, summary: { created, updated, failed } })
+}
+
 export const dataHandlers = [
   // ---- auth ----
   http.post("*/api/auth/register", async ({ request }) => {
@@ -1011,6 +1303,8 @@ export const dataHandlers = [
   }),
 
   http.patch("*/api/tasks/bulk", ({ request }) => bulkUpdateTasks(request)),
+
+  http.post("*/api/tasks/import", ({ request }) => importTasks(request)),
 
   http.patch("*/api/tasks/:id", async ({ request, params }) => {
     const actor = getAuthUser(request)
