@@ -13,10 +13,20 @@ test("tasks table loads and searches", async ({ page }) => {
   await expect(page).toHaveURL(/\/tasks$/)
 
   await expect(page.getByRole("table")).toBeVisible()
+  // The table renders the Task body in its own Description column.
+  await expect(
+    page.getByRole("columnheader", { name: "Description" })
+  ).toBeVisible()
+
   // The default title sort places this task late in the page, beyond the
   // first viewport once the body virtualizes.
+  const contractRow = await scrollRowIntoView(
+    page,
+    rowByText(page, "Author the OpenAPI contract")
+  )
+  await expect(contractRow).toBeVisible()
   await expect(
-    await scrollRowIntoView(page, rowByText(page, "Author the OpenAPI contract"))
+    contractRow.getByText("Single source of truth for the API.")
   ).toBeVisible()
 
   await page.getByLabel("Search tasks").fill("release")

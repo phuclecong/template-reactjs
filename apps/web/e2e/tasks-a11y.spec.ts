@@ -27,6 +27,13 @@ test("sortable column header is keyboard operable and exposes aria-sort", async 
   // Default sort is title ascending.
   await expect(titleHeader).toHaveAttribute("aria-sort", "ascending")
 
+  // Description is not sortable, so it exposes no sort state and no button.
+  const descriptionHeader = page.getByRole("columnheader", {
+    name: "Description",
+  })
+  await expect(descriptionHeader).not.toHaveAttribute("aria-sort", "none")
+  await expect(descriptionHeader.getByRole("button")).toHaveCount(0)
+
   // The header is a real button, so it is focusable and Enter-operable.
   // Toggling cycles ascending → descending → ascending.
   await titleHeader.getByRole("button").press("Enter")
