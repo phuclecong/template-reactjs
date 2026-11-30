@@ -86,6 +86,87 @@ export type TaskRecord = z.infer<typeof taskRecordSchema>
 export type RoleRecord = z.infer<typeof roleRecordSchema>
 export type RoleSummary = z.infer<typeof roleSummarySchema>
 
+/**
+ * A parsed CSV row for the Task import. `line` is its 1-based position in the
+ * file; every other key is present only when the header contains that column.
+ * Values are left as strings so the classification can report Row failures
+ * for bad enums and dates instead of rejecting the whole request.
+ */
+export const taskImportRowSchema = z.object({
+  line: z.number().int().positive(),
+  id: z.string().optional(),
+  title: z.string().optional(),
+  description: z.string().optional(),
+  status: z.string().optional(),
+  priority: z.string().optional(),
+  assignee: z.string().optional(),
+  dueDate: z.string().optional(),
+})
+
+export const taskImportRequestSchema = z.object({
+  dryRun: z.boolean(),
+  rows: z.array(taskImportRowSchema),
+})
+
+export const taskImportActionSchema = z.enum(["create", "update", "invalid"])
+
+export const taskImportPlanEntrySchema = z.object({
+  line: z.number().int().positive(),
+  action: taskImportActionSchema,
+  id: z.string().optional(),
+  reason: z.string().optional(),
+})
+
+export const taskImportPreviewSummarySchema = z.object({
+  create: z.number().int().nonnegative(),
+  update: z.number().int().nonnegative(),
+  invalid: z.number().int().nonnegative(),
+})
+
+export const taskImportPreviewResponseSchema = z.object({
+  plan: z.array(taskImportPlanEntrySchema),
+  summary: taskImportPreviewSummarySchema,
+})
+
+export const taskImportResultStatusSchema = z.enum([
+  "created",
+  "updated",
+  "failed",
+])
+
+export const taskImportResultEntrySchema = z.object({
+  line: z.number().int().positive(),
+  status: taskImportResultStatusSchema,
+  id: z.string().optional(),
+  reason: z.string().optional(),
+})
+
+export const taskImportApplySummarySchema = z.object({
+  created: z.number().int().nonnegative(),
+  updated: z.number().int().nonnegative(),
+  failed: z.number().int().nonnegative(),
+})
+
+export const taskImportApplyResponseSchema = z.object({
+  results: z.array(taskImportResultEntrySchema),
+  summary: taskImportApplySummarySchema,
+})
+
+export type TaskImportRow = z.infer<typeof taskImportRowSchema>
+export type TaskImportRequest = z.infer<typeof taskImportRequestSchema>
+export type TaskImportPlanEntry = z.infer<typeof taskImportPlanEntrySchema>
+export type TaskImportPreviewResponse = z.infer<
+  typeof taskImportPreviewResponseSchema
+>
+export type TaskImportResultEntry = z.infer<typeof taskImportResultEntrySchema>
+export type TaskImportApplyResponse = z.infer<
+  typeof taskImportApplyResponseSchema
+>
+export type TaskImportAction = z.infer<typeof taskImportActionSchema>
+export type TaskImportResultStatus = z.infer<
+  typeof taskImportResultStatusSchema
+>
+
 /** Priority buckets include tasks that have no Priority. */
 export const taskPriorityBucketSchema = z.union([
   taskPrioritySchema,
