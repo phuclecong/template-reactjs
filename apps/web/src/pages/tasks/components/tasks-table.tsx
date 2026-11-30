@@ -27,6 +27,7 @@ import {
   prefetchTaskOverlay,
   taskOverlayLoaders,
 } from "@/pages/tasks/components/tasks-overlay-loaders"
+import { useTaskExport } from "@/pages/tasks/hooks/use-task-export"
 import {
   canModifyTask,
   useTaskRows,
@@ -234,6 +235,7 @@ export function TasksTable({ currentUser }: { currentUser: CurrentUser }) {
 
   const {
     reactTable,
+    refineCore,
     filters,
     tableQuery,
     page,
@@ -256,12 +258,29 @@ export function TasksTable({ currentUser }: { currentUser: CurrentUser }) {
   })
 
   const hasActiveFilters = filters.length > 0
+  // Export follows the same filters and sort order the table currently shows.
+  const { exportTasks, isExporting } = useTaskExport({
+    filters,
+    sorters: refineCore.sorters,
+  })
 
   return (
     <TablePageLayout>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-xl font-semibold">{t("tasks.title")}</h1>
         <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              void exportTasks()
+            }}
+            disabled={isExporting}
+          >
+            {isExporting
+              ? t("tasks.export.exporting")
+              : t("tasks.export.button")}
+          </Button>
           <Button
             type="button"
             onClick={() => formDialog.open()}

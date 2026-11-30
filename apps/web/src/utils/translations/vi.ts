@@ -81,6 +81,12 @@ export const vi: Translation = {
     searchLabel: "Tìm công việc",
     searchPlaceholder: "Tìm công việc…",
     new: "Công việc mới",
+    export: {
+      button: "Xuất",
+      exporting: "Đang xuất…",
+      success: "Đã xuất {{count}} công việc",
+      failed: "Xuất thất bại",
+    },
     loading: "Đang tải công việc…",
     empty: "Chưa có công việc nào.",
     emptyNoMatch: "Không có công việc nào khớp với tìm kiếm hoặc bộ lọc.",

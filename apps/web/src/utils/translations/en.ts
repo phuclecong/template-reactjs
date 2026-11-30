@@ -82,6 +82,12 @@ export const en = {
     searchLabel: "Search tasks",
     searchPlaceholder: "Search tasks…",
     new: "New task",
+    export: {
+      button: "Export",
+      exporting: "Exporting…",
+      success: "Exported {{count}} tasks",
+      failed: "Export failed",
+    },
     loading: "Loading tasks…",
     empty: "No tasks yet.",
     emptyNoMatch: "No tasks match your search or filters.",
