@@ -195,6 +195,58 @@ export async function requestPasswordReset(
   return { status: 202, body: null }
 }
 
+/**
+ * Completes a Password reset from a delivered Reset token (ADR-0024). A valid
+ * token sets the new password, records the User as its own last updater, and is
+ * consumed so it cannot be replayed. Invalid, expired, used, superseded, and
+ * no-User tokens all fail identically with `invalid_token` so the endpoint
+ * reveals nothing about account state. The mock does not bump a password
+ * version yet; session revocation is a separate change.
+ */
+export async function resetPassword(
+  token: unknown,
+  newPassword: unknown
+): Promise<ServiceResult> {
+  const invalidToken = () =>
+    error("invalid_token", "This reset link is invalid or has expired.", 400)
+
+  if (typeof token !== "string" || token === "") return invalidToken()
+  if (typeof newPassword !== "string" || newPassword === "") {
+    return error("validation_error", "A new password is required.", 400)
+  }
+
+  const record = resetTokens.findFirst((query) => query.where({ token }))
+  if (!record || record.usedAt) return invalidToken()
+
+  const now = new Date()
+  if (now.getTime() >= new Date(record.expiresAt).getTime()) {
+    return invalidToken()
+  }
+  // A token requested for an unknown or removed address carries no User and
+  // must never authorise a credential write.
+  const { userId } = record
+  if (!userId) return invalidToken()
+
+  const user = users.findFirst((query) => query.where({ id: userId }))
+  if (!user) return invalidToken()
+
+  await users.update(user, {
+    data(draft) {
+      draft.password = newPassword
+      draft.updatedAt = now.toISOString()
+      draft.updatedBy = user.id
+    },
+    strict: true,
+  })
+  await resetTokens.update(record, {
+    data(draft) {
+      draft.usedAt = now.toISOString()
+    },
+    strict: true,
+  })
+  return { status: 204, body: null }
+}
+
 export function refreshAccessToken(refreshToken: unknown): ServiceResult {
   if (typeof refreshToken !== "string") {
     return error("invalid_request", "refreshToken is required.", 400)

@@ -3,6 +3,7 @@ import {
   forgotPassword as forgotPasswordRequest,
   login,
   register,
+  resetPassword as resetPasswordRequest,
 } from "@/utils/auth-client"
 import type { PublicUser, RoleSummary } from "@workspace/api/service"
 
@@ -185,6 +186,36 @@ export const authProvider: AuthProvider = {
         typeof message === "string"
           ? message
           : "Could not send the reset link."
+      ),
+    }
+  },
+
+  async updatePassword(params: {
+    token?: string
+    newPassword?: string
+  }) {
+    const result = await resetPasswordRequest(
+      params.token ?? "",
+      params.newPassword ?? ""
+    )
+    // A 204 means the Reset token was consumed and the credential written. The
+    // local session is cleared so a signed-in visitor who reset their password
+    // lands on the sign-in page instead of being bounced to the Dashboard.
+    if (result.status === 204) {
+      resetAuthState()
+      return { success: true }
+    }
+    // invalid_token (and any other failure) must not touch the session: the
+    // caller may still be signed in with the old credential.
+    const message =
+      (result.body as { message?: unknown } | null)?.message ??
+      "This reset link is invalid or has expired."
+    return {
+      success: false,
+      error: new Error(
+        typeof message === "string"
+          ? message
+          : "This reset link is invalid or has expired."
       ),
     }
   },
