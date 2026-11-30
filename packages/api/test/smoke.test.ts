@@ -367,11 +367,20 @@ describe("tasks", () => {
     const { accessToken } = await login("member@example.com", "memberpass")
     const res = await api("/api/tasks", { token: accessToken })
     expect(res.status).toBe(200)
-    const list = (await res.json()) as Array<{ title: string; status: string }>
+    const list = (await res.json()) as Array<{
+      title: string
+      status: string
+      createdBy: string | null
+      updatedBy: string | null
+    }>
     expect(list.length).toBe(150)
     expect(list.map((task) => task.title)).toContain(
       "Author the OpenAPI contract"
     )
+
+    // Task reads satisfy the contract's required audit fields.
+    expect(list[0]).toHaveProperty("createdBy", null)
+    expect(list[0]).toHaveProperty("updatedBy", null)
   })
 
   it("filters, sorts, and paginates tasks via query params", async () => {
@@ -1017,6 +1026,8 @@ interface RoleRow {
   status: "active" | "inactive"
   createdAt: string
   updatedAt: string
+  createdBy: string | null
+  updatedBy: string | null
 }
 
 describe("roles", () => {
@@ -1371,6 +1382,10 @@ describe("roles", () => {
     })
     expect(typeof role.createdAt).toBe("string")
     expect(typeof role.updatedAt).toBe("string")
+
+    // Role reads satisfy the contract's required audit fields.
+    expect(role.createdBy).toBeNull()
+    expect(role.updatedBy).toBeNull()
   })
 
   it("requires auth to read a role detail (401)", async () => {
@@ -2588,6 +2603,14 @@ describe("current user profile", () => {
     })
     expect(profile).not.toHaveProperty("password")
     expect(JSON.stringify(profile)).not.toContain("memberpass")
+
+    // The response satisfies the contract's required audit fields.
+    expect(typeof profile.updatedAt).toBe("string")
+    expect(new Date(profile.updatedAt as string).toISOString()).toBe(
+      profile.updatedAt
+    )
+    expect(profile.createdBy).toBeNull()
+    expect(profile.updatedBy).toBeNull()
   })
 
   it("resolves the caller from the bearer token", async () => {
@@ -2622,6 +2645,10 @@ describe("current user profile", () => {
   it("updates the caller's name, trimming it, and the read reflects it", async () => {
     const { accessToken } = await login("member@example.com", "memberpass")
 
+    const before = (await (
+      await api("/api/users/me", { token: accessToken })
+    ).json()) as { updatedAt: string }
+
     const res = await api("/api/users/me", {
       method: "PATCH",
       token: accessToken,
@@ -2629,9 +2656,23 @@ describe("current user profile", () => {
     })
     expect(res.status).toBe(200)
 
-    const updated = (await res.json()) as { name: string }
+    const updated = (await res.json()) as {
+      name: string
+      updatedAt: string
+      createdBy: string | null
+      updatedBy: string | null
+    }
     expect(updated.name).toBe("Mia Updated")
     expect(JSON.stringify(updated)).not.toContain("memberpass")
+
+    // The write records the caller as the last updater and refreshes updatedAt.
+    expect(updated.updatedBy).toBe("usr_member")
+    expect(updated.createdBy).toBeNull()
+    expect(typeof updated.updatedAt).toBe("string")
+    expect(new Date(updated.updatedAt).toISOString()).toBe(updated.updatedAt)
+    expect(Date.parse(updated.updatedAt)).toBeGreaterThanOrEqual(
+      Date.parse(before.updatedAt)
+    )
 
     const read = await api("/api/users/me", { token: accessToken })
     expect(read.status).toBe(200)
