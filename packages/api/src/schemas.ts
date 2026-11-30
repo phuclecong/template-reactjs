@@ -55,6 +55,26 @@ export const userRecordSchema = z.object({
   updatedBy: z.string().nullable().optional(),
 })
 
+/** How long a Reset token stays valid after it is requested. */
+export const RESET_TOKEN_TTL_MS = 30 * 60 * 1000
+
+/**
+ * A persisted Reset token (ADR-0024). `userId` is null when the requested
+ * address matched no live User; the pending record still exists so an unknown,
+ * a Deleted, and a registered address behave identically. `usedAt` marks a
+ * consumed token so it cannot be replayed.
+ */
+export const resetTokenRecordSchema = z.object({
+  token: z.string(),
+  /** The normalized email address the reset was requested for. */
+  email: z.string().email(),
+  /** The live User the token authorises, or null for an unknown address. */
+  userId: z.string().nullable(),
+  createdAt: z.string(),
+  expiresAt: z.string(),
+  usedAt: z.string().nullable().optional(),
+})
+
 /**
  * A stored Due date is a UTC instant. The date-only branch keeps legacy
  * persisted records readable during the migration; reads normalize them to a
@@ -94,6 +114,7 @@ export const taskRecordSchema = z.object({
 })
 
 export type UserRecord = z.infer<typeof userRecordSchema>
+export type ResetTokenRecord = z.infer<typeof resetTokenRecordSchema>
 export type TaskRecord = z.infer<typeof taskRecordSchema>
 export type RoleRecord = z.infer<typeof roleRecordSchema>
 export type RoleSummary = z.infer<typeof roleSummarySchema>

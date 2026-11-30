@@ -61,6 +61,15 @@ export function App() {
                   <LazyRoute path="/register" fallback={<AuthPageSkeleton />} />
                 }
               />
+              <Route
+                path="/forgot-password"
+                element={
+                  <LazyRoute
+                    path="/forgot-password"
+                    fallback={<AuthPageSkeleton />}
+                  />
+                }
+              />
             </Route>
             <Route element={<ProtectedRoute />}>
               <Route element={<AppShellLayout />}>

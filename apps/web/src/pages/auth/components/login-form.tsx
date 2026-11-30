@@ -105,6 +105,11 @@ export function LoginForm() {
         <Button type="submit" disabled={isPending}>
           {t("login.submit")}
         </Button>
+        <p>
+          <Link to="/forgot-password" className="text-primary underline">
+            {t("login.forgotPassword")}
+          </Link>
+        </p>
         <p className="text-muted-foreground">
           {t("login.noAccount")}{" "}
           <Link to="/register" className="text-primary underline">

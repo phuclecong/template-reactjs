@@ -20,6 +20,10 @@ export const routeLoaders = {
     import("@/routes/register").then((module) => ({
       default: module.RegisterPage,
     })),
+  "/forgot-password": () =>
+    import("@/routes/forgot-password").then((module) => ({
+      default: module.ForgotPasswordPage,
+    })),
   "/dashboard": () =>
     import("@/routes/dashboard").then((module) => ({
       default: module.DashboardPage,

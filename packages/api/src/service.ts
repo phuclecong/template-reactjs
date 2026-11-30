@@ -1,6 +1,10 @@
+import { z } from "zod"
+
 import { signToken, verifyToken } from "./auth"
 import {
+  RESET_TOKEN_TTL_MS,
   ensureSeedUsers,
+  resetTokens,
   roles,
   users,
   type RoleStatus,
@@ -150,6 +154,45 @@ export async function loginUser(
     return error("invalid_credentials", "Incorrect email or password.", 401)
   }
   return { status: 200, body: authResponse(user) }
+}
+
+const emailSchema = z.email()
+
+/**
+ * Records a pending Reset token for any well-formed address (ADR-0024).
+ * Known, unknown, and Deleted addresses all receive the same empty 202, so the
+ * operation cannot be used to enumerate accounts. The token is stored for the
+ * next step of the flow; it never appears in the response. A new request
+ * supersedes any earlier pending token for the same identity.
+ */
+export async function requestPasswordReset(
+  email: unknown
+): Promise<ServiceResult> {
+  const normalizedEmail =
+    typeof email === "string" ? email.trim().toLowerCase() : ""
+  if (!emailSchema.safeParse(normalizedEmail).success) {
+    return error("validation_error", "A valid email address is required.", 400)
+  }
+
+  const user = users.findFirst((query) =>
+    query.where({ email: normalizedEmail })
+  )
+  for (const existing of resetTokens.all()) {
+    const sameIdentity = user
+      ? existing.userId === user.id
+      : existing.userId === null && existing.email === normalizedEmail
+    if (sameIdentity) resetTokens.delete(existing)
+  }
+
+  const now = new Date()
+  await resetTokens.create({
+    token: crypto.randomUUID(),
+    email: normalizedEmail,
+    userId: user?.id ?? null,
+    createdAt: now.toISOString(),
+    expiresAt: new Date(now.getTime() + RESET_TOKEN_TTL_MS).toISOString(),
+  })
+  return { status: 202, body: null }
 }
 
 export function refreshAccessToken(refreshToken: unknown): ServiceResult {

@@ -2,12 +2,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { PublicUser } from "@workspace/api/service"
 
-const { login, register } = vi.hoisted(() => ({
+const { login, register, forgotPassword } = vi.hoisted(() => ({
   login: vi.fn(),
   register: vi.fn(),
+  forgotPassword: vi.fn(),
 }))
 
-vi.mock("@/utils/auth-client", () => ({ login, register }))
+vi.mock("@/utils/auth-client", () => ({ login, register, forgotPassword }))
 
 import {
   authProvider,
@@ -201,5 +202,54 @@ describe("authProvider", () => {
     expect(result?.success).toBe(true)
     expect(result?.redirectTo).toBe("/dashboard")
     expect(getAuthUser()?.roleId).toBe("rol_member")
+  })
+
+  it("forgotPassword maps a 202 to success without starting a session", async () => {
+    forgotPassword.mockResolvedValue({ status: 202, body: null })
+
+    const result = await authProvider.forgotPassword?.({
+      email: "admin@example.com",
+    })
+
+    expect(forgotPassword).toHaveBeenCalledWith("admin@example.com")
+    expect(result?.success).toBe(true)
+    expect(getAuthToken()).toBeNull()
+    expect(getAuthUser()).toBeNull()
+  })
+
+  it("forgotPassword surfaces a validation failure as an error", async () => {
+    forgotPassword.mockResolvedValue({
+      status: 400,
+      body: {
+        code: "validation_error",
+        message: "A valid email address is required.",
+      },
+    })
+
+    const result = await authProvider.forgotPassword?.({ email: "bad" })
+
+    expect(result?.success).toBe(false)
+    expect(result?.error).toBeInstanceOf(Error)
+    expect(result?.error?.message).toBe("A valid email address is required.")
+    expect(getAuthToken()).toBeNull()
+  })
+
+  it("forgotPassword surfaces a transport failure without altering the session", async () => {
+    login.mockResolvedValue({ status: 200, body: authBody() })
+    await authProvider.login({ email: "a@b.c", password: "x" })
+
+    forgotPassword.mockResolvedValue({
+      status: 502,
+      body: { code: "upstream_error", message: "Auth API is unreachable." },
+    })
+
+    const result = await authProvider.forgotPassword?.({
+      email: "admin@example.com",
+    })
+
+    expect(result?.success).toBe(false)
+    expect(result?.error).toBeInstanceOf(Error)
+    expect(getAuthToken()).toBe("mock.access")
+    expect(getAuthUser()?.id).toBe("usr_1")
   })
 })
