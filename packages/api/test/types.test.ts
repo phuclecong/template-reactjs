@@ -1,5 +1,5 @@
 import { describe, expectTypeOf, it } from "vitest"
-import type { components } from "../src/generated/api"
+import type { components, operations } from "../src/generated/api"
 
 describe("generated client types", () => {
   it("matches the contract for User and Task", () => {
@@ -29,6 +29,15 @@ describe("generated client types", () => {
     expectTypeOf<BulkRequest>().toHaveProperty("status")
     expectTypeOf<BulkResponse>().toHaveProperty("updated")
     expectTypeOf<BulkResponse>().toHaveProperty("failed")
+  })
+
+  it("matches the contract for self-service profile updates", () => {
+    type UpdateProfileRequest = components["schemas"]["UpdateProfileRequest"]
+    type UpdateCurrentUser = operations["updateCurrentUser"]
+
+    expectTypeOf<UpdateProfileRequest>().toEqualTypeOf<{ name: string }>()
+    expectTypeOf<keyof UpdateProfileRequest>().toEqualTypeOf<"name">()
+    expectTypeOf<UpdateCurrentUser>().toHaveProperty("responses")
   })
 
   it("matches the contract for user role assignment by identity", () => {

@@ -423,6 +423,10 @@ export const vi: Translation = {
     loading: "Đang tải hồ sơ…",
     error: "Không thể tải hồ sơ của bạn.",
     retry: "Thử lại",
+    save: "Lưu thay đổi",
+    saveSuccess: "Đã cập nhật hồ sơ",
+    saveFailed: "Không thể cập nhật hồ sơ",
+    nameMax: "Tên tối đa 100 ký tự.",
   },
   settings: {
     title: "Cài đặt",

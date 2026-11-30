@@ -1211,6 +1211,33 @@ export const dataHandlers = [
     return ok(toPublicUser(caller))
   }),
 
+  http.patch("*/api/users/me", async ({ request }) => {
+    const caller = getAuthUser(request)
+    if (!caller) return fail("unauthorized", "Authentication required.", 401)
+
+    const body = await readJson(request)
+    const name = body?.name
+    if (typeof name !== "string") {
+      return fail("invalid_request", "A name is required.", 400)
+    }
+    const trimmed = name.trim()
+    if (trimmed.length === 0 || trimmed.length > 100) {
+      return fail(
+        "invalid_request",
+        "The name must be between 1 and 100 characters.",
+        400
+      )
+    }
+
+    const updated = await users.update(caller, {
+      data(draft) {
+        draft.name = trimmed
+      },
+      strict: true,
+    })
+    return ok(toPublicUser(updated))
+  }),
+
   http.get("*/api/users", ({ request }) => listUsers(request)),
 
   http.patch("*/api/users/:id/role", async ({ request, params }) => {

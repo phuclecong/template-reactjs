@@ -422,6 +422,10 @@ export const en = {
     loading: "Loading profile…",
     error: "Could not load your profile.",
     retry: "Try again",
+    save: "Save changes",
+    saveSuccess: "Profile updated",
+    saveFailed: "Failed to update profile",
+    nameMax: "Name must be at most 100 characters.",
   },
   settings: {
     title: "Settings",

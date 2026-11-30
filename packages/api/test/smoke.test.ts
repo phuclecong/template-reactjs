@@ -2618,4 +2618,87 @@ describe("current user profile", () => {
     expect(res.status).toBe(401)
     expect(await res.text()).not.toContain("memberpass")
   })
+
+  it("updates the caller's name, trimming it, and the read reflects it", async () => {
+    const { accessToken } = await login("member@example.com", "memberpass")
+
+    const res = await api("/api/users/me", {
+      method: "PATCH",
+      token: accessToken,
+      body: { name: "  Mia Updated  " },
+    })
+    expect(res.status).toBe(200)
+
+    const updated = (await res.json()) as { name: string }
+    expect(updated.name).toBe("Mia Updated")
+    expect(JSON.stringify(updated)).not.toContain("memberpass")
+
+    const read = await api("/api/users/me", { token: accessToken })
+    expect(read.status).toBe(200)
+    expect(((await read.json()) as { name: string }).name).toBe("Mia Updated")
+  })
+
+  it("rejects empty, whitespace-only and over-length names with 400", async () => {
+    const { accessToken } = await login("member@example.com", "memberpass")
+
+    for (const name of ["", "   ", "a".repeat(101)]) {
+      const res = await api("/api/users/me", {
+        method: "PATCH",
+        token: accessToken,
+        body: { name },
+      })
+      expect(res.status, `name=${JSON.stringify(name)}`).toBe(400)
+      expect(await res.text()).not.toContain("memberpass")
+    }
+  })
+
+  it("rejects a non-string name with 400", async () => {
+    const { accessToken } = await login("member@example.com", "memberpass")
+
+    const res = await api("/api/users/me", {
+      method: "PATCH",
+      token: accessToken,
+      body: { name: 42 },
+    })
+    expect(res.status).toBe(400)
+  })
+
+  it("rejects a missing or invalid token with 401", async () => {
+    const missing = await api("/api/users/me", {
+      method: "PATCH",
+      body: { name: "No Session" },
+    })
+    const invalid = await api("/api/users/me", {
+      method: "PATCH",
+      token: "not-a-valid-token",
+      body: { name: "Bad Token" },
+    })
+
+    expect(missing.status).toBe(401)
+    expect(invalid.status).toBe(401)
+    expect(await missing.text()).not.toContain("memberpass")
+    expect(await invalid.text()).not.toContain("memberpass")
+  })
+
+  it("keeps the account usable after a name change", async () => {
+    const { accessToken } = await login("member@example.com", "memberpass")
+    const res = await api("/api/users/me", {
+      method: "PATCH",
+      token: accessToken,
+      body: { name: "Renamed Member" },
+    })
+    expect(res.status).toBe(200)
+
+    const relogin = await api("/api/auth/login", {
+      method: "POST",
+      body: { email: "member@example.com", password: "memberpass" },
+    })
+    expect(relogin.status).toBe(200)
+    const body = (await relogin.json()) as {
+      user: { name: string }
+      accessToken: string
+    }
+    expect(body.user.name).toBe("Renamed Member")
+    expect(JSON.stringify(body)).not.toContain("memberpass")
+  })
 })
