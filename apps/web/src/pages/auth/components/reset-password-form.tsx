@@ -1,6 +1,6 @@
 import { Link, useNavigate, useSearchParams } from "react-router-dom"
 import { useTranslation } from "react-i18next"
-import { useUpdatePassword } from "@refinedev/core"
+import { useInvalidateAuthStore, useUpdatePassword } from "@refinedev/core"
 import { useMemo, useState } from "react"
 import { Controller, useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
@@ -20,6 +20,7 @@ import { Input } from "@workspace/ui/components/input"
 export function ResetPasswordForm() {
   const { t } = useTranslation()
   const navigate = useNavigate()
+  const invalidateAuthStore = useInvalidateAuthStore()
   const [searchParams] = useSearchParams()
   const token = searchParams.get("token") ?? ""
   const [failed, setFailed] = useState(false)
@@ -46,8 +47,10 @@ export function ResetPasswordForm() {
             setFailed(true)
             return
           }
-          // The provider has already cleared the local session, so the guard on
-          // `/login` sees an unauthenticated visitor.
+          // The provider has already cleared the local session; invalidate the
+          // cached auth store so `RedirectIfAuthed` cannot bounce the visitor
+          // back to the Dashboard from a stale `auth.check`.
+          void invalidateAuthStore()
           navigate("/login", {
             replace: true,
             state: { passwordReset: true },

@@ -70,7 +70,7 @@ export const RESET_TOKEN_TTL_MS = 30 * 60 * 1000
 export const resetTokenRecordSchema = z.object({
   token: z.string(),
   /** The normalized email address the reset was requested for. */
-  email: z.string().email(),
+  email: z.email(),
   /** The live User the token authorises, or null for an unknown address. */
   userId: z.string().nullable(),
   createdAt: z.string(),
