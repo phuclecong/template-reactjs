@@ -4,8 +4,8 @@ import { useList } from "@refinedev/core"
 import { isAdministratorRole } from "@workspace/api/policy"
 import type { TaskRecord } from "@workspace/api/schemas"
 
-import type { UserOption } from "@/features/tasks/utils"
-import type { CurrentUser } from "@/features/users/utils"
+import type { UserOption } from "@/pages/tasks/utils"
+import type { CurrentUser } from "@/pages/users/utils"
 
 /**
  * The user lookup the Tasks table needs: options for the assignee controls and

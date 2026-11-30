@@ -1,4 +1,4 @@
-import { SettingsView } from "@/features/settings"
+import { SettingsView } from "@/pages/settings"
 
 export function SettingsPage() {
   return <SettingsView />

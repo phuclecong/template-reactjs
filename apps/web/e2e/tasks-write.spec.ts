@@ -53,6 +53,9 @@ test("admin creates, edits, and deletes a task", async ({ page }) => {
   await expect(createdRow).toBeVisible()
   await expect(createdRow.getByText("Done", { exact: true })).toBeVisible()
   await expect(createdRow.getByText("High", { exact: true })).toBeVisible()
+  await expect(
+    createdRow.getByText("created by the write-path spec")
+  ).toBeVisible()
   await expect(createdRow.getByText(/2:30 PM/)).toBeVisible()
 
   // Edit the title and the Due time; both persist as one datetime.

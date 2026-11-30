@@ -6,7 +6,7 @@ import { I18nextProvider } from "react-i18next"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import i18n from "@/utils/i18n"
-import { RolesBulkEditSheet } from "@/features/roles/components/roles-bulk-edit-sheet"
+import { RolesBulkEditSheet } from "@/pages/roles/components/roles-bulk-edit-sheet"
 
 beforeEach(async () => {
   await i18n.changeLanguage("en")

@@ -7,8 +7,8 @@ import { MemoryRouter, useLocation } from "react-router-dom"
 import { beforeEach, describe, expect, it } from "vitest"
 
 import i18n from "@/utils/i18n"
-import { RolesTable } from "@/features/roles/components/roles-table"
-import type { CurrentUser } from "@/features/users/utils"
+import { RolesTable } from "@/pages/roles/components/roles-table"
+import type { CurrentUser } from "@/pages/users/utils"
 import { isAdministratorRole } from "@workspace/api/policy"
 
 const ROLES = [

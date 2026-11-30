@@ -6,7 +6,7 @@ import {
   parseRolesUrlState,
   ROLES_DEFAULT_SORT_FIELD,
   ROLES_DEFAULT_SORT_ORDER,
-} from "@/features/roles/utils/url-state"
+} from "@/pages/roles/utils/url-state"
 
 const params = (init = "") => new URLSearchParams(init)
 

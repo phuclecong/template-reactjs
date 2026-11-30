@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import i18n from "@/utils/i18n"
 import { track } from "@/observability"
-import { useRolesBulkActions } from "@/features/roles/hooks/use-roles-bulk-actions"
+import { useRolesBulkActions } from "@/pages/roles/hooks/use-roles-bulk-actions"
 import {
   createBulkHarness,
   deferred,

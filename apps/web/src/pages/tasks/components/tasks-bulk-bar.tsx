@@ -7,12 +7,12 @@ import { RetryableLazy } from "@/components/retryable-lazy"
 import {
   prefetchTaskOverlay,
   taskOverlayLoaders,
-} from "@/features/tasks/components/tasks-overlay-loaders"
+} from "@/pages/tasks/components/tasks-overlay-loaders"
 import {
   useTaskBulkActions,
   type TaskBulkPatch,
-} from "@/features/tasks/hooks/use-task-bulk-actions"
-import type { UserOption } from "@/features/tasks/utils"
+} from "@/pages/tasks/hooks/use-task-bulk-actions"
+import type { UserOption } from "@/pages/tasks/utils"
 import { useIntentPrefetch } from "@/hooks/use-intent-prefetch"
 
 /**

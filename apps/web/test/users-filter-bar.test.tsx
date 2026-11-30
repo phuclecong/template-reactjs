@@ -6,7 +6,7 @@ import { I18nextProvider } from "react-i18next"
 import { describe, expect, it, vi } from "vitest"
 
 import i18n from "@/utils/i18n"
-import { UsersFilterBar } from "@/features/users/components/users-filter-bar"
+import { UsersFilterBar } from "@/pages/users/components/users-filter-bar"
 
 async function renderFilter(
   overrides: Partial<ComponentProps<typeof UsersFilterBar>> = {},

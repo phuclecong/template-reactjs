@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom"
+import { BrowserRouter, Route, Routes } from "react-router-dom"
 
 import { RetryableLazy } from "@/components/retryable-lazy"
 import { ThemeProvider } from "@/components/theme-provider"
@@ -44,24 +44,6 @@ export function App() {
       <ThemeProvider>
         <Providers>
           <Routes>
-            <Route path="/" element={<Navigate to="/dashboard" replace />} />
-            <Route
-              path="/dashboard/tasks"
-              element={<Navigate to="/tasks" replace />}
-            />
-            <Route
-              path="/dashboard/users"
-              element={<Navigate to="/users" replace />}
-            />
-            <Route
-              path="/dashboard/roles"
-              element={<Navigate to="/roles" replace />}
-            />
-            <Route
-              path="/dashboard/settings"
-              element={<Navigate to="/settings" replace />}
-            />
-
             <Route element={<RedirectIfAuthed />}>
               <Route
                 path="/login"

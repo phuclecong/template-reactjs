@@ -138,6 +138,7 @@ export const vi: Translation = {
     },
     columns: {
       title: "Tiêu đề",
+      description: "Mô tả",
       status: "Trạng thái",
       priority: "Mức ưu tiên",
       assignee: "Người được giao",

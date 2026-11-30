@@ -5,10 +5,10 @@ import type { DashboardSummary } from "@workspace/api/schemas"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import "@/utils/i18n"
-import { DashboardView } from "@/features/dashboard"
-import { useTaskSummary } from "@/features/dashboard/hooks/use-task-summary"
+import { DashboardView } from "@/pages/dashboard"
+import { useTaskSummary } from "@/pages/dashboard/hooks/use-task-summary"
 
-vi.mock("@/features/dashboard/hooks/use-task-summary", () => ({
+vi.mock("@/pages/dashboard/hooks/use-task-summary", () => ({
   useTaskSummary: vi.fn(),
 }))
 

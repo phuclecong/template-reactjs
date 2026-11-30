@@ -1,4 +1,4 @@
-import { RolesView } from "@/features/roles"
+import { RolesView } from "@/pages/roles"
 
 export function RolesPage() {
   return <RolesView />

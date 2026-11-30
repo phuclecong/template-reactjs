@@ -1,6 +1,6 @@
 import { useGetIdentity } from "@refinedev/core"
 import { TablePageSkeleton } from "@/components/page-skeletons"
-import type { CurrentUser } from "@/features/users/utils"
+import type { CurrentUser } from "@/pages/users/utils"
 import { RolesTable } from "./components/roles-table"
 
 export function RolesView() {

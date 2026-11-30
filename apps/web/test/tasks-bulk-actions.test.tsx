@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   useTaskBulkActions,
   type TaskBulkPatch,
-} from "@/features/tasks/hooks/use-task-bulk-actions"
+} from "@/pages/tasks/hooks/use-task-bulk-actions"
 import { track } from "@/observability"
 import i18n from "@/utils/i18n"
 import {

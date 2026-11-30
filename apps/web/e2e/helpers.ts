@@ -138,17 +138,32 @@ export async function scrollRowIntoView(
   }
 
   // The list may still be settling: a debounced filter or a refetch can mount
-  // the requested row after the walk reaches the end, and a list-state change
-  // resets the body to the top. Give it a bounded grace period before failing.
+  // the requested row after the walk reaches the end. Give it a bounded grace
+  // period before trying the fallback below.
   try {
     await expect
       .poll(() => target.count(), { timeout: 3_000 })
       .toBeGreaterThan(0)
   } catch {
-    throw new Error(
-      `Row was not mounted after scrolling the table body ${maxSteps} steps. ` +
-        `Check that it exists on the current page and matches the active filters.`
-    )
+    // A refetch can also re-sort the row above the position the walk started
+    // from — a bulk edit bumps `updatedAt`, for example. The virtualizer only
+    // mounts rows near the scroll offset, so a body parked at the end never
+    // reveals a row that moved to the top. Return to the top and poll there
+    // once more before failing.
+    await scroller.evaluate((element) => {
+      element.scrollTop = 0
+    })
+
+    try {
+      await expect
+        .poll(() => target.count(), { timeout: 3_000 })
+        .toBeGreaterThan(0)
+    } catch {
+      throw new Error(
+        `Row was not mounted after scrolling the table body ${maxSteps} steps. ` +
+          `Check that it exists on the current page and matches the active filters.`
+      )
+    }
   }
 
   await target.scrollIntoViewIfNeeded()

@@ -10,7 +10,7 @@ import {
   roleFilterChips,
   roleFiltersFromCrud,
   roleFiltersToCrud,
-} from "@/features/roles/utils/filters"
+} from "@/pages/roles/utils/filters"
 
 describe("roleFiltersToCrud", () => {
   it("returns no filters for empty values", () => {

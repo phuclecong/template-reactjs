@@ -36,7 +36,7 @@ import {
   toCreateRolePayload,
   toDirtyRolePayload,
   type RoleFormValues,
-} from "@/features/roles/utils/role-schema"
+} from "@/pages/roles/utils/role-schema"
 
 export type RoleFormDrawerHandle = {
   openCreate: () => void

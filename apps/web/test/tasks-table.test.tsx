@@ -8,8 +8,8 @@ import { MemoryRouter } from "react-router-dom"
 import { beforeEach, describe, expect, it } from "vitest"
 
 import i18n from "@/utils/i18n"
-import { TasksTable } from "@/features/tasks/components/tasks-table"
-import type { CurrentUser } from "@/features/users/utils"
+import { TasksTable } from "@/pages/tasks/components/tasks-table"
+import type { CurrentUser } from "@/pages/users/utils"
 
 const USERS = [
   { id: "usr_admin", name: "Ada Admin" },

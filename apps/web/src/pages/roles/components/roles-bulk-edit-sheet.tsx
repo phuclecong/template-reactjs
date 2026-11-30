@@ -23,12 +23,12 @@ import {
 } from "@workspace/shared-lib/components"
 import { useClearIntent, useEnums } from "@workspace/shared-lib/hooks"
 
-import type { RoleBulkPatch } from "@/features/roles/hooks/use-roles-bulk-actions"
+import type { RoleBulkPatch } from "@/pages/roles/hooks/use-roles-bulk-actions"
 import {
   createRoleBulkFormSchema,
   normalizeRoleDescription,
   type RoleBulkFormValues,
-} from "@/features/roles/utils/role-schema"
+} from "@/pages/roles/utils/role-schema"
 
 type StatusChoice = RoleStatus | ""
 
