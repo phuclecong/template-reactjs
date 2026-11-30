@@ -68,6 +68,20 @@ _Avoid_: Batch update, mass edit
 The shared write path for a Bulk action: guard the selection, send one request, report per-row failures, emit the business event, clear the selection, and invalidate the list.
 _Avoid_: Batch pipeline, bulk flow
 
+### Authentication
+
+**Password change**:
+An authenticated User setting a new password by supplying the current one.
+_Avoid_: Password update, credential rotation
+
+**Password reset**:
+Setting a new password without the current one, after proving control of the account's email address.
+_Avoid_: Password recovery, reset password
+
+**Reset token**:
+A single-use, expiring secret that authorises exactly one Password reset; it is delivered through the account's email address.
+_Avoid_: Recovery code, OTP, reset link
+
 ### Import and export
 
 **Import**:
