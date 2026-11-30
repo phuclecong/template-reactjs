@@ -3,6 +3,12 @@ export interface TokenClaims {
   /** The identity of the Role the User held when the token was issued. */
   roleId: string
   type: "access" | "refresh"
+  /**
+   * The User's password version when the token was issued. An absent claim is
+   * a legacy token and reads as zero, so seeded and pre-field sessions keep
+   * working until the User's password changes.
+   */
+  passwordVersion?: number
 }
 
 function base64UrlEncode(input: string): string {
@@ -38,7 +44,15 @@ export function verifyToken(token: string): TokenClaims | null {
     ) {
       return null
     }
-    return claims
+    // An absent version is a legacy token and reads as zero; a present but
+    // non-numeric version is malformed and must not resolve.
+    if (
+      claims.passwordVersion !== undefined &&
+      typeof claims.passwordVersion !== "number"
+    ) {
+      return null
+    }
+    return { ...claims, passwordVersion: claims.passwordVersion ?? 0 }
   } catch {
     return null
   }

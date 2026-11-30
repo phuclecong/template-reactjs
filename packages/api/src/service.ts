@@ -71,17 +71,25 @@ export function toPublicUser(user: UserEntity): PublicUser {
   }
 }
 
+/** The current password version, defaulting legacy/seeded records to zero. */
+function passwordVersionOf(user: UserEntity): number {
+  return user.passwordVersion ?? 0
+}
+
 function authResponse(user: UserEntity): AuthResponseBody {
+  const passwordVersion = passwordVersionOf(user)
   return {
     accessToken: signToken({
       sub: user.id,
       roleId: user.roleId,
       type: "access",
+      passwordVersion,
     }),
     refreshToken: signToken({
       sub: user.id,
       roleId: user.roleId,
       type: "refresh",
+      passwordVersion,
     }),
     user: toPublicUser(user),
   }
@@ -98,7 +106,13 @@ export function getUserByAccessToken(
   if (!token) return null
   const claims = verifyToken(token)
   if (!claims || claims.type !== "access") return null
-  return users.findFirst((query) => query.where({ id: claims.sub })) ?? null
+  const user =
+    users.findFirst((query) => query.where({ id: claims.sub })) ?? null
+  if (!user) return null
+  // A reset bumps the User's password version, so a token issued before it is
+  // stale even though its signature still verifies.
+  if ((claims.passwordVersion ?? 0) !== passwordVersionOf(user)) return null
+  return user
 }
 
 export async function registerUser(
@@ -200,8 +214,8 @@ export async function requestPasswordReset(
  * token sets the new password, records the User as its own last updater, and is
  * consumed so it cannot be replayed. Invalid, expired, used, superseded, and
  * no-User tokens all fail identically with `invalid_token` so the endpoint
- * reveals nothing about account state. The mock does not bump a password
- * version yet; session revocation is a separate change.
+ * reveals nothing about account state. The write also bumps the password
+ * version, revoking every session issued before the reset.
  */
 export async function resetPassword(
   token: unknown,
@@ -233,6 +247,9 @@ export async function resetPassword(
   await users.update(user, {
     data(draft) {
       draft.password = newPassword
+      // Bumping the version revokes every access and refresh token issued
+      // before this reset (ADR-0024).
+      draft.passwordVersion = passwordVersionOf(user) + 1
       draft.updatedAt = now.toISOString()
       draft.updatedBy = user.id
     },
@@ -257,20 +274,9 @@ export function refreshAccessToken(refreshToken: unknown): ServiceResult {
   }
   const user = users.findFirst((query) => query.where({ id: claims.sub }))
   if (!user) return error("unauthorized", "Invalid refresh token.", 401)
-  return {
-    status: 200,
-    body: {
-      accessToken: signToken({
-        sub: user.id,
-        roleId: user.roleId,
-        type: "access",
-      }),
-      refreshToken: signToken({
-        sub: user.id,
-        roleId: user.roleId,
-        type: "refresh",
-      }),
-      user: toPublicUser(user),
-    },
+  // Exchange fails once a reset has bumped the User's password version.
+  if ((claims.passwordVersion ?? 0) !== passwordVersionOf(user)) {
+    return error("unauthorized", "Invalid refresh token.", 401)
   }
+  return { status: 200, body: authResponse(user) }
 }

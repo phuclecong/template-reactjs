@@ -16,7 +16,9 @@ import {
   roles,
   tasks,
   users,
+  type TokenClaims,
 } from "../src/index"
+import { signToken } from "../src/auth"
 import {
   subscribeToTaskLiveEvents,
   type TaskLiveEvent,
@@ -266,6 +268,91 @@ describe("password reset", () => {
     }
     expect(body.updatedBy).toBe("usr_member")
     expect(body.updatedAt).toBeTruthy()
+  })
+
+  it("revokes access and refresh tokens issued before the reset", async () => {
+    const before = await login("member@example.com", "memberpass")
+
+    await requestReset("member@example.com")
+    expect(
+      (await reset(deliveredToken("member@example.com"), "brand-new-pass"))
+        .status
+    ).toBe(204)
+
+    // A session minted before the reset no longer resolves a User...
+    const staleAccess = await api("/api/users/me", {
+      token: before.accessToken,
+    })
+    expect(staleAccess.status).toBe(401)
+
+    // ...and its refresh token can no longer mint a new session.
+    const staleRefresh = await api("/api/auth/refresh", {
+      method: "POST",
+      body: { refreshToken: before.refreshToken },
+    })
+    expect(staleRefresh.status).toBe(401)
+
+    // A fresh login with the new password issues usable tokens.
+    const freshLogin = await api("/api/auth/login", {
+      method: "POST",
+      body: { email: "member@example.com", password: "brand-new-pass" },
+    })
+    expect(freshLogin.status).toBe(200)
+    const fresh = (await freshLogin.json()) as {
+      accessToken: string
+      refreshToken: string
+    }
+    expect(
+      (await api("/api/users/me", { token: fresh.accessToken })).status
+    ).toBe(200)
+
+    // The rotated pair carries the current version too.
+    const rotated = await api("/api/auth/refresh", {
+      method: "POST",
+      body: { refreshToken: fresh.refreshToken },
+    })
+    expect(rotated.status).toBe(200)
+    const rotatedTokens = (await rotated.json()) as { accessToken: string }
+    expect(
+      (await api("/api/users/me", { token: rotatedTokens.accessToken })).status
+    ).toBe(200)
+  })
+
+  it("resolves a versionless token for a User whose version is zero", async () => {
+    // Seeded Users, legacy sessions, and the performance-login fixture all
+    // predate the password version, so both sides default to zero.
+    const legacy = signToken({
+      sub: "usr_member",
+      roleId: "rol_member",
+      type: "access",
+    })
+    const res = await api("/api/users/me", { token: legacy })
+    expect(res.status).toBe(200)
+    expect(((await res.json()) as { id: string }).id).toBe("usr_member")
+  })
+
+  it("rejects a token whose password version is malformed", async () => {
+    const malformedAccess = signToken({
+      sub: "usr_member",
+      roleId: "rol_member",
+      type: "access",
+      passwordVersion: "1",
+    } as unknown as TokenClaims)
+    expect(
+      (await api("/api/users/me", { token: malformedAccess })).status
+    ).toBe(401)
+
+    const malformedRefresh = signToken({
+      sub: "usr_member",
+      roleId: "rol_member",
+      type: "refresh",
+      passwordVersion: null,
+    } as unknown as TokenClaims)
+    const res = await api("/api/auth/refresh", {
+      method: "POST",
+      body: { refreshToken: malformedRefresh },
+    })
+    expect(res.status).toBe(401)
   })
 
   it("rejects a token that was already used", async () => {

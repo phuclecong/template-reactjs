@@ -47,6 +47,9 @@ export const userRecordSchema = z.object({
   /** The identity of the Role the User holds; every User holds exactly one. */
   roleId: z.string(),
   password: z.string(),
+  // Optional while stored so seeded/legacy records stay valid; reads treat an
+  // absent version as zero. A Password reset bumps it to revoke old sessions.
+  passwordVersion: z.number().optional(),
   createdAt: z.string(),
   // Optional while stored so seeded/legacy records stay valid; responses fall
   // back to `createdAt` and to null for the Audit actor fields.
