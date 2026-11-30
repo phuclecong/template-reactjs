@@ -28,6 +28,7 @@ import { ProfilePageSkeleton } from "@/components/page-skeletons"
 import { updateSessionUser } from "@/providers/auth-provider"
 import { apiUrl } from "@/utils/api-url"
 import { describeError } from "@/utils/http-error"
+import { ChangePasswordForm } from "./components/change-password-form"
 import {
   CURRENT_USER_QUERY_KEY,
   useCurrentUserProfile,
@@ -168,7 +169,7 @@ function ProfileDetails({ profile }: { profile: PublicUser }) {
 
 /**
  * The authenticated User's own Profile: an editable name and read-only email
- * and Role. The password section (#116) will sit below this section.
+ * and Role, with the independent password section below.
  */
 export function ProfileView() {
   const { t } = useTranslation()
@@ -193,6 +194,9 @@ export function ProfileView() {
       ) : (
         <ProfileDetails profile={profile} />
       )}
+      {/* The password section is independent of the profile read, so it still
+          works when GET /users/me fails. */}
+      <ChangePasswordForm />
     </main>
   )
 }

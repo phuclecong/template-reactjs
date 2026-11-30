@@ -36,15 +36,17 @@ test("the browser window does not scroll on any authenticated route", async ({
   }
 })
 
-test("short-viewport Settings content scrolls inside the content region", async ({
+test("short-viewport Profile content scrolls inside the content region", async ({
   page,
 }) => {
-  // Taller than the 48px header but shorter than the Settings form, so the
+  // Taller than the 48px header but shorter than the Profile form, so the
   // content region must take over scrolling instead of clipping the form.
   await page.setViewportSize({ width: 1280, height: 420 })
   await login(page, "admin@example.com", "adminpass")
-  await page.goto("/settings")
-  await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible()
+  await page.goto("/profile")
+  await expect(
+    page.getByRole("heading", { name: "Edit profile" })
+  ).toBeVisible()
 
   const region = page.locator(CONTENT_REGION)
   const submit = page.getByRole("button", { name: "Update password" })

@@ -427,6 +427,14 @@ export const vi: Translation = {
     saveSuccess: "Đã cập nhật hồ sơ",
     saveFailed: "Không thể cập nhật hồ sơ",
     nameMax: "Tên tối đa 100 ký tự.",
+    password: {
+      title: "Đổi mật khẩu",
+      current: "Mật khẩu hiện tại",
+      new: "Mật khẩu mới",
+      submit: "Cập nhật mật khẩu",
+      success: "Đã cập nhật mật khẩu",
+      failed: "Không thể cập nhật mật khẩu",
+    },
   },
   settings: {
     title: "Cài đặt",
@@ -444,14 +452,6 @@ export const vi: Translation = {
     currency: {
       title: "Tiền tệ",
       sampleLabel: "Số tiền mẫu",
-    },
-    password: {
-      title: "Đổi mật khẩu",
-      current: "Mật khẩu hiện tại",
-      new: "Mật khẩu mới",
-      submit: "Cập nhật mật khẩu",
-      success: "Đã cập nhật mật khẩu",
-      failed: "Không thể cập nhật mật khẩu",
     },
   },
   error: {
