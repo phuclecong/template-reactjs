@@ -20,6 +20,10 @@ _Avoid_: Item, job, ticket
 A person with an account in the application. Every User holds a Role.
 _Avoid_: Account, member
 
+**Profile**:
+The authenticated User's own identity on the profile page: an editable name, with email and Role presented read-only. A User edits only their own Profile; an Administrator changes another User's Role, not their Profile.
+_Avoid_: Account, user settings
+
 **Role**:
 A named, described grouping of access that a User holds; `admin` and `member` are the seeded Roles. Renaming a Role does not change which Users hold it.
 _Avoid_: Permission group, access level, level
