@@ -28,9 +28,9 @@ import {
 } from "@workspace/ui/components/sheet"
 import { resolveLocale } from "@workspace/ui/lib/date"
 
-import type { TaskBulkPatch } from "@/features/tasks/hooks/use-task-bulk-actions"
-import { formValueToDueDate } from "@/features/tasks/utils/task-schema"
-import type { UserOption } from "@/features/tasks/utils"
+import type { TaskBulkPatch } from "@/pages/tasks/hooks/use-task-bulk-actions"
+import { formValueToDueDate } from "@/pages/tasks/utils/task-schema"
+import type { UserOption } from "@/pages/tasks/utils"
 
 /**
  * Bulk edit form. The API accepts status, priority, assignee, and due date; an

@@ -18,7 +18,7 @@ import {
   roleFiltersToCrud,
   type RoleFilterKey,
   type RoleFilterValues,
-} from "@/features/roles/utils/filters"
+} from "@/pages/roles/utils/filters"
 
 /** Text filters commit only after the user pauses for this long. */
 export const TEXT_FILTER_DEBOUNCE_MS = 300

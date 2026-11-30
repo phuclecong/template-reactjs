@@ -6,7 +6,7 @@ import { I18nextProvider } from "react-i18next"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import i18n from "@/utils/i18n"
-import { TasksBulkEditSheet } from "@/features/tasks/components/tasks-bulk-edit-sheet"
+import { TasksBulkEditSheet } from "@/pages/tasks/components/tasks-bulk-edit-sheet"
 
 const USERS = [
   { id: "usr_admin", name: "Ada Admin" },

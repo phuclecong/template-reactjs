@@ -4,8 +4,8 @@ import type { RoleRecord } from "@workspace/api/schemas"
 import { Button } from "@workspace/ui/components/button"
 import { ConfirmDialog } from "@workspace/ui/components/confirm-dialog"
 
-import { RolesBulkEditSheet } from "@/features/roles/components/roles-bulk-edit-sheet"
-import { useRolesBulkActions } from "@/features/roles/hooks/use-roles-bulk-actions"
+import { RolesBulkEditSheet } from "@/pages/roles/components/roles-bulk-edit-sheet"
+import { useRolesBulkActions } from "@/pages/roles/hooks/use-roles-bulk-actions"
 
 /**
  * The administrator-only bar above the Roles table. It appears once rows are

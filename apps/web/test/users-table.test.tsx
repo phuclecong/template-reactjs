@@ -8,9 +8,9 @@ import { MemoryRouter, useLocation } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import i18n from "@/utils/i18n"
-import { UsersTable } from "@/features/users/components/users-table"
-import type { CurrentUser } from "@/features/users/utils"
-import { USER_SKELETON_COLUMN_WIDTHS } from "@/features/users/utils/column-widths"
+import { UsersTable } from "@/pages/users/components/users-table"
+import type { CurrentUser } from "@/pages/users/utils"
+import { USER_SKELETON_COLUMN_WIDTHS } from "@/pages/users/utils/column-widths"
 
 const ROLES = [
   {

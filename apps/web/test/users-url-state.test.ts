@@ -8,7 +8,7 @@ import {
   userFiltersToCrud,
   USERS_DEFAULT_SORT_FIELD,
   USERS_DEFAULT_SORT_ORDER,
-} from "@/features/users/utils/url-state"
+} from "@/pages/users/utils/url-state"
 
 const params = (init = "") => new URLSearchParams(init)
 

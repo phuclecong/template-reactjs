@@ -19,8 +19,8 @@ import {
   taskFiltersToCrud,
   type TaskFilterKey,
   type TaskFilterValues,
-} from "@/features/tasks/utils/filters"
-import type { UserOption } from "@/features/tasks/utils"
+} from "@/pages/tasks/utils/filters"
+import type { UserOption } from "@/pages/tasks/utils"
 
 /** The search term commits only after the user pauses for this long. */
 export const TEXT_FILTER_DEBOUNCE_MS = 300

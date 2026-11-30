@@ -24,13 +24,13 @@ import {
 } from "@workspace/ui/components/sheet"
 import { Textarea } from "@workspace/ui/components/textarea"
 
-import type { UserOption } from "@/features/tasks/utils"
+import type { UserOption } from "@/pages/tasks/utils"
 import {
   createTaskFormSchema,
   toTaskFormValues,
   toTaskPayload,
   type TaskFormValues,
-} from "@/features/tasks/utils/task-schema"
+} from "@/pages/tasks/utils/task-schema"
 import { track } from "@/observability"
 import { describeError } from "@/utils/http-error"
 

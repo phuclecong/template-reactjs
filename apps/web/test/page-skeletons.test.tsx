@@ -76,7 +76,7 @@ describe("page skeletons", () => {
       Array.from(cells).map((cell) =>
         Number((cell as HTMLElement).style.width.replace("px", ""))
       )
-    ).toEqual([36, 360, 120, 120, 180, 200, 140])
+    ).toEqual([36, 360, 320, 120, 120, 180, 200, 140])
   })
 
   it("renders the table skeleton inside the shared viewport-fitted page frame", () => {

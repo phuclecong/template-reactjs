@@ -7,12 +7,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { CrudFilter } from "@refinedev/core"
 
 import i18n from "@/utils/i18n"
-import { TasksFilterBar } from "@/features/tasks/components/tasks-filter-bar"
+import { TasksFilterBar } from "@/pages/tasks/components/tasks-filter-bar"
 import {
   EMPTY_TASK_FILTERS,
   taskFiltersToCrud,
   type TaskFilterValues,
-} from "@/features/tasks/utils/filters"
+} from "@/pages/tasks/utils/filters"
 
 const users = [
   { id: "usr_admin", name: "Ada Admin" },

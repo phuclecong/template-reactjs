@@ -9,6 +9,7 @@
 export const TASK_COLUMN_WIDTHS = {
   select: 36,
   title: 360,
+  description: 320,
   status: 120,
   priority: 120,
   assignee: 180,
@@ -17,6 +18,5 @@ export const TASK_COLUMN_WIDTHS = {
 } as const
 
 /** Widths in table order, for the table loading skeleton. */
-export const TASK_SKELETON_COLUMN_WIDTHS: number[] = Object.values(
-  TASK_COLUMN_WIDTHS
-)
+export const TASK_SKELETON_COLUMN_WIDTHS: number[] =
+  Object.values(TASK_COLUMN_WIDTHS)

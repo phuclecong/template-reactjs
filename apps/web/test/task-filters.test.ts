@@ -6,7 +6,7 @@ import {
   taskFilterChips,
   taskFiltersFromCrud,
   taskFiltersToCrud,
-} from "@/features/tasks/utils/filters"
+} from "@/pages/tasks/utils/filters"
 
 const originalTimeZone = process.env.TZ
 

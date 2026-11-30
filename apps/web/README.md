@@ -23,7 +23,7 @@ data/auth backbone) · TanStack Query / Table · react-hook-form + zod · i18nex
 | `src/`            | Entry (`main.tsx`), the `App` router tree, and the `providers` tree                   |
 | `src/routes/`     | Route components, the auth guard, and the app-shell layout                            |
 | `src/components/` | Cross-cutting app shell — `AppShell`, `AppSidebar`, theme/MSW gates                   |
-| `src/features/`   | Vertical slices per resource (`dashboard/`, `tasks/`, `users/`, `auth/`, `settings/`) |
+| `src/pages/`      | Vertical slices per resource (`dashboard/`, `tasks/`, `users/`, `auth/`, `settings/`) |
 | `src/providers/`  | Refine providers — data, live, auth, access-control, i18n, notifications, audit       |
 | `src/utils/`      | Auth transport, i18n engine, HTTP error/currency helpers                              |
 | `test/`           | Vitest unit tests, one per provider/utility                                           |
@@ -34,7 +34,7 @@ data/auth backbone) · TanStack Query / Table · react-hook-form + zod · i18nex
 | Route                 | Renders                                               |
 | --------------------- | ----------------------------------------------------- |
 | `/`                   | Redirects to `/dashboard`                             |
-| `/login`, `/register` | Auth forms (`features/auth`)                          |
+| `/login`, `/register` | Auth forms (`pages/auth`)                             |
 | `/dashboard`          | `DashboardView` — live Task summary (`DashboardPage`) |
 | `/tasks`              | `TasksView` (fullest table example)                   |
 | `/users`              | `UsersView` (minimal table example)                   |

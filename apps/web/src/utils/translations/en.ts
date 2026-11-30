@@ -138,6 +138,7 @@ export const en = {
     },
     columns: {
       title: "Title",
+      description: "Description",
       status: "Status",
       priority: "Priority",
       assignee: "Assignee",

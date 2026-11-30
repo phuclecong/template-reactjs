@@ -9,28 +9,37 @@ import {
 } from "@workspace/shared-lib/components"
 import { useDialog, useTableShell } from "@workspace/shared-lib/hooks"
 import { Button } from "@workspace/ui/components/button"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@workspace/ui/components/tooltip"
 import { formatDateTime, resolveLocale } from "@workspace/ui/lib/date"
 
 import { RetryableLazy } from "@/components/retryable-lazy"
-import { TasksBulkBar } from "@/features/tasks/components/tasks-bulk-bar"
-import { TasksFilterBar } from "@/features/tasks/components/tasks-filter-bar"
+import {
+  TaskPriorityBadge,
+  TaskStatusBadge,
+} from "@/pages/tasks/components/task-badges"
+import { TasksBulkBar } from "@/pages/tasks/components/tasks-bulk-bar"
+import { TasksFilterBar } from "@/pages/tasks/components/tasks-filter-bar"
 import {
   prefetchTaskOverlay,
   taskOverlayLoaders,
-} from "@/features/tasks/components/tasks-overlay-loaders"
+} from "@/pages/tasks/components/tasks-overlay-loaders"
 import {
   canModifyTask,
   useTaskRows,
-} from "@/features/tasks/hooks/use-task-rows"
+} from "@/pages/tasks/hooks/use-task-rows"
 import {
   TASK_COLUMN_WIDTHS,
   TASK_SKELETON_COLUMN_WIDTHS,
-} from "@/features/tasks/utils/column-widths"
+} from "@/pages/tasks/utils/column-widths"
 import {
   buildTasksSearchParams,
   parseTasksUrlState,
-} from "@/features/tasks/utils/url-state"
-import type { CurrentUser } from "@/features/users/utils"
+} from "@/pages/tasks/utils/url-state"
+import type { CurrentUser } from "@/pages/users/utils"
 import { useIntentPrefetch } from "@/hooks/use-intent-prefetch"
 import { describeError } from "@/utils/http-error"
 
@@ -137,19 +146,40 @@ export function TasksTable({ currentUser }: { currentUser: CurrentUser }) {
         size: TASK_COLUMN_WIDTHS.title,
       },
       {
+        accessorKey: "description",
+        header: t("tasks.columns.description"),
+        size: TASK_COLUMN_WIDTHS.description,
+        enableSorting: false,
+        cell: ({ row }) => {
+          const description = row.original.description
+          if (!description) return null
+          return (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <span className="block max-w-[280px] truncate">
+                    {description}
+                  </span>
+                }
+              />
+              <TooltipContent>{description}</TooltipContent>
+            </Tooltip>
+          )
+        },
+      },
+      {
         accessorKey: "status",
         header: t("tasks.columns.status"),
         size: TASK_COLUMN_WIDTHS.status,
-        cell: ({ row }) => t(`tasks.status.${row.original.status}`),
+        cell: ({ row }) => <TaskStatusBadge status={row.original.status} />,
       },
       {
         accessorKey: "priority",
         header: t("tasks.columns.priority"),
         size: TASK_COLUMN_WIDTHS.priority,
-        cell: ({ row }) =>
-          row.original.priority
-            ? t(`tasks.priority.${row.original.priority}`)
-            : "",
+        cell: ({ row }) => (
+          <TaskPriorityBadge priority={row.original.priority} />
+        ),
       },
       {
         id: "assignee",

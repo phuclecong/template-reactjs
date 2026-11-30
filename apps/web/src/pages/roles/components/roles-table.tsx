@@ -22,19 +22,19 @@ import {
 import {
   RoleFormDrawer,
   type RoleFormDrawerHandle,
-} from "@/features/roles/components/role-form-drawer"
-import { RolesBulkBar } from "@/features/roles/components/roles-bulk-bar"
-import { RolesFilterBar } from "@/features/roles/components/roles-filter-bar"
+} from "@/pages/roles/components/role-form-drawer"
+import { RolesBulkBar } from "@/pages/roles/components/roles-bulk-bar"
+import { RolesFilterBar } from "@/pages/roles/components/roles-filter-bar"
 import {
   ROLE_COLUMN_WIDTHS,
   ROLE_SELECT_COLUMN_WIDTH,
   ROLE_SKELETON_COLUMN_WIDTHS,
-} from "@/features/roles/utils/column-widths"
-import { formatLocalDateTime } from "@/features/roles/utils"
+} from "@/pages/roles/utils/column-widths"
+import { formatLocalDateTime } from "@/pages/roles/utils"
 import {
   buildRolesSearchParams,
   parseRolesUrlState,
-} from "@/features/roles/utils/url-state"
+} from "@/pages/roles/utils/url-state"
 import { track } from "@/observability"
 import { describeError } from "@/utils/http-error"
 

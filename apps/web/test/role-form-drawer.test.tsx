@@ -11,7 +11,7 @@ import i18n from "@/utils/i18n"
 import {
   RoleFormDrawer,
   type RoleFormDrawerHandle,
-} from "@/features/roles/components/role-form-drawer"
+} from "@/pages/roles/components/role-form-drawer"
 
 const ROLES: Record<string, unknown> = {
   rol_admin: {

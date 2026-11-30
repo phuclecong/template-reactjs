@@ -4,9 +4,9 @@ import { TableSkeleton } from "@workspace/shared-lib/components/table-skeleton"
 import { DEFAULT_PAGE_SIZE } from "@workspace/shared-lib/hooks/table-defaults"
 import { Skeleton } from "@workspace/ui/components/skeleton"
 
-import { ROLE_SKELETON_COLUMN_WIDTHS } from "@/features/roles/utils/column-widths"
-import { TASK_SKELETON_COLUMN_WIDTHS } from "@/features/tasks/utils/column-widths"
-import { USER_SKELETON_COLUMN_WIDTHS } from "@/features/users/utils/column-widths"
+import { ROLE_SKELETON_COLUMN_WIDTHS } from "@/pages/roles/utils/column-widths"
+import { TASK_SKELETON_COLUMN_WIDTHS } from "@/pages/tasks/utils/column-widths"
+import { USER_SKELETON_COLUMN_WIDTHS } from "@/pages/users/utils/column-widths"
 
 /**
  * Page-shaped loading surfaces. They reserve the layout the real screen will

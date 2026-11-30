@@ -33,18 +33,18 @@ import {
   SelectValue,
 } from "@workspace/ui/components/select"
 
-import { UsersFilterBar } from "@/features/users/components/users-filter-bar"
+import { UsersFilterBar } from "@/pages/users/components/users-filter-bar"
 import {
   USER_COLUMN_WIDTHS,
   USER_SKELETON_COLUMN_WIDTHS,
-} from "@/features/users/utils/column-widths"
-import type { CurrentUser, UserRow } from "@/features/users/utils"
+} from "@/pages/users/utils/column-widths"
+import type { CurrentUser, UserRow } from "@/pages/users/utils"
 import {
   buildUsersSearchParams,
   parseUsersUrlState,
   userFiltersFromCrud,
   userFiltersToCrud,
-} from "@/features/users/utils/url-state"
+} from "@/pages/users/utils/url-state"
 import { apiUrl } from "@/utils/api-url"
 import { describeError } from "@/utils/http-error"
 
