@@ -50,3 +50,5 @@ playwright/.cache
 
 # performance reports (local evidence only, never committed)
 .lighthouseci/
+
+.tmp

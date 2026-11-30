@@ -6,9 +6,19 @@ import {
   describe,
   expect,
   it,
+  vi,
 } from "vitest"
 import { setupServer } from "msw/node"
-import { handlers, resetDb, roles, tasks, users } from "../src/index"
+import {
+  handlers,
+  latestPendingResetToken,
+  resetDb,
+  roles,
+  tasks,
+  users,
+  type TokenClaims,
+} from "../src/index"
+import { signToken } from "../src/auth"
 import {
   subscribeToTaskLiveEvents,
   type TaskLiveEvent,
@@ -60,6 +70,7 @@ async function login(
 beforeAll(() => server.listen({ onUnhandledFrame: "error" }))
 afterEach(() => {
   server.resetHandlers()
+  vi.useRealTimers()
   process.env.TZ = "UTC"
 })
 afterAll(() => {
@@ -156,6 +167,260 @@ describe("auth", () => {
       token: accessToken,
     })
     expect(res.status).toBe(204)
+  })
+})
+
+describe("password reset", () => {
+  const THIRTY_MINUTES_MS = 30 * 60 * 1000
+
+  async function requestReset(email: string): Promise<Response> {
+    return api("/api/auth/forgot-password", {
+      method: "POST",
+      body: { email },
+    })
+  }
+
+  async function reset(
+    token: string,
+    newPassword: string
+  ): Promise<Response> {
+    return api("/api/auth/reset-password", {
+      method: "POST",
+      body: { token, newPassword },
+    })
+  }
+
+  /**
+   * The endpoint never returns the token: a real deployment delivers it by
+   * email. In the mock that delivery channel is the persisted collection, so
+   * the test reads it here to play the inbox. Every assertion below is made
+   * through HTTP, never against storage shape.
+   */
+  function deliveredToken(email: string): string {
+    const token = latestPendingResetToken(email)
+    if (!token) throw new Error(`No reset token was delivered for ${email}`)
+    return token
+  }
+
+  /** Fakes `Date` only, so the mock's expiry comparison sees the test clock. */
+  function freezeClock(at: Date): void {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(at)
+  }
+
+  it("accepts a known, unknown, and removed address with the same bare 202", async () => {
+    const { accessToken } = await login("admin@example.com", "adminpass")
+    const removed = await api("/api/users/usr_member", {
+      method: "DELETE",
+      token: accessToken,
+    })
+    expect(removed.status).toBe(204)
+
+    for (const email of [
+      "admin@example.com",
+      "nobody@example.com",
+      "member@example.com",
+    ]) {
+      const res = await requestReset(email)
+      expect(res.status).toBe(202)
+      expect(await res.text()).toBe("")
+    }
+  })
+
+  it("rejects a malformed address with 400 validation_error", async () => {
+    const res = await requestReset("not-an-email")
+    expect(res.status).toBe(400)
+    await expect(res.json()).resolves.toMatchObject({ code: "validation_error" })
+  })
+
+  it("sets the new password with a valid token; the new password signs in and the old one is rejected", async () => {
+    await requestReset("member@example.com")
+    const res = await reset(deliveredToken("member@example.com"), "brand-new-pass")
+    expect(res.status).toBe(204)
+    expect(await res.text()).toBe("")
+
+    const newLogin = await api("/api/auth/login", {
+      method: "POST",
+      body: { email: "member@example.com", password: "brand-new-pass" },
+    })
+    expect(newLogin.status).toBe(200)
+
+    const oldLogin = await api("/api/auth/login", {
+      method: "POST",
+      body: { email: "member@example.com", password: "memberpass" },
+    })
+    expect(oldLogin.status).toBe(401)
+  })
+
+  it("records the User as its own last updater", async () => {
+    await requestReset("member@example.com")
+    await reset(deliveredToken("member@example.com"), "brand-new-pass")
+
+    const { accessToken } = await login("member@example.com", "brand-new-pass")
+    const me = await api("/api/users/me", { token: accessToken })
+    expect(me.status).toBe(200)
+    const body = (await me.json()) as {
+      updatedBy: string | null
+      updatedAt: string
+    }
+    expect(body.updatedBy).toBe("usr_member")
+    expect(body.updatedAt).toBeTruthy()
+  })
+
+  it("revokes access and refresh tokens issued before the reset", async () => {
+    const before = await login("member@example.com", "memberpass")
+
+    await requestReset("member@example.com")
+    expect(
+      (await reset(deliveredToken("member@example.com"), "brand-new-pass"))
+        .status
+    ).toBe(204)
+
+    // A session minted before the reset no longer resolves a User...
+    const staleAccess = await api("/api/users/me", {
+      token: before.accessToken,
+    })
+    expect(staleAccess.status).toBe(401)
+
+    // ...and its refresh token can no longer mint a new session.
+    const staleRefresh = await api("/api/auth/refresh", {
+      method: "POST",
+      body: { refreshToken: before.refreshToken },
+    })
+    expect(staleRefresh.status).toBe(401)
+
+    // A fresh login with the new password issues usable tokens.
+    const freshLogin = await api("/api/auth/login", {
+      method: "POST",
+      body: { email: "member@example.com", password: "brand-new-pass" },
+    })
+    expect(freshLogin.status).toBe(200)
+    const fresh = (await freshLogin.json()) as {
+      accessToken: string
+      refreshToken: string
+    }
+    expect(
+      (await api("/api/users/me", { token: fresh.accessToken })).status
+    ).toBe(200)
+
+    // The rotated pair carries the current version too.
+    const rotated = await api("/api/auth/refresh", {
+      method: "POST",
+      body: { refreshToken: fresh.refreshToken },
+    })
+    expect(rotated.status).toBe(200)
+    const rotatedTokens = (await rotated.json()) as { accessToken: string }
+    expect(
+      (await api("/api/users/me", { token: rotatedTokens.accessToken })).status
+    ).toBe(200)
+  })
+
+  it("resolves a versionless token for a User whose version is zero", async () => {
+    // Seeded Users, legacy sessions, and the performance-login fixture all
+    // predate the password version, so both sides default to zero.
+    const legacy = signToken({
+      sub: "usr_member",
+      roleId: "rol_member",
+      type: "access",
+    })
+    const res = await api("/api/users/me", { token: legacy })
+    expect(res.status).toBe(200)
+    expect(((await res.json()) as { id: string }).id).toBe("usr_member")
+  })
+
+  it("rejects a token whose password version is malformed", async () => {
+    const malformedAccess = signToken({
+      sub: "usr_member",
+      roleId: "rol_member",
+      type: "access",
+      passwordVersion: "1",
+    } as unknown as TokenClaims)
+    expect(
+      (await api("/api/users/me", { token: malformedAccess })).status
+    ).toBe(401)
+
+    const malformedRefresh = signToken({
+      sub: "usr_member",
+      roleId: "rol_member",
+      type: "refresh",
+      passwordVersion: null,
+    } as unknown as TokenClaims)
+    const res = await api("/api/auth/refresh", {
+      method: "POST",
+      body: { refreshToken: malformedRefresh },
+    })
+    expect(res.status).toBe(401)
+  })
+
+  it("rejects a token that was already used", async () => {
+    await requestReset("member@example.com")
+    const token = deliveredToken("member@example.com")
+    expect((await reset(token, "first-pass")).status).toBe(204)
+
+    const again = await reset(token, "second-pass")
+    expect(again.status).toBe(400)
+    await expect(again.json()).resolves.toMatchObject({ code: "invalid_token" })
+  })
+
+  it("rejects an unknown token with invalid_token", async () => {
+    const res = await reset("not-a-real-token", "whatever")
+    expect(res.status).toBe(400)
+    await expect(res.json()).resolves.toMatchObject({ code: "invalid_token" })
+  })
+
+  it("rejects a token older than 30 minutes", async () => {
+    const requestedAt = new Date("2026-01-01T00:00:00.000Z")
+    freezeClock(requestedAt)
+    await requestReset("member@example.com")
+    const token = deliveredToken("member@example.com")
+
+    vi.setSystemTime(new Date(requestedAt.getTime() + THIRTY_MINUTES_MS + 1))
+    const res = await reset(token, "brand-new-pass")
+    expect(res.status).toBe(400)
+    await expect(res.json()).resolves.toMatchObject({ code: "invalid_token" })
+  })
+
+  it("only accepts the newest requested token", async () => {
+    await requestReset("member@example.com")
+    const first = deliveredToken("member@example.com")
+    await requestReset("member@example.com")
+    const second = deliveredToken("member@example.com")
+    expect(first).not.toBe(second)
+
+    const superseded = await reset(first, "first-pass")
+    expect(superseded.status).toBe(400)
+    await expect(superseded.json()).resolves.toMatchObject({
+      code: "invalid_token",
+    })
+
+    expect((await reset(second, "second-pass")).status).toBe(204)
+  })
+
+  it("never authorizes a token requested for an address with no live User", async () => {
+    await requestReset("nobody@example.com")
+    const res = await reset(deliveredToken("nobody@example.com"), "whatever")
+    expect(res.status).toBe(400)
+    await expect(res.json()).resolves.toMatchObject({ code: "invalid_token" })
+  })
+
+  it("rejects a blank new password with 400 validation_error", async () => {
+    await requestReset("member@example.com")
+    const res = await reset(deliveredToken("member@example.com"), "")
+    expect(res.status).toBe(400)
+    await expect(res.json()).resolves.toMatchObject({
+      code: "validation_error",
+    })
+  })
+
+  it("clears pending tokens when the database resets", async () => {
+    await requestReset("member@example.com")
+    const token = deliveredToken("member@example.com")
+
+    await resetDb()
+
+    const res = await reset(token, "brand-new-pass")
+    expect(res.status).toBe(400)
+    await expect(res.json()).resolves.toMatchObject({ code: "invalid_token" })
   })
 })
 

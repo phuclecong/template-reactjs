@@ -38,3 +38,14 @@ export async function register(
 ): Promise<ServiceResult> {
   return post("/auth/register", { name, email, password })
 }
+
+export async function forgotPassword(email: string): Promise<ServiceResult> {
+  return post("/auth/forgot-password", { email })
+}
+
+export async function resetPassword(
+  token: string,
+  newPassword: string
+): Promise<ServiceResult> {
+  return post("/auth/reset-password", { token, newPassword })
+}

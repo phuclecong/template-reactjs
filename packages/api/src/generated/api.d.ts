@@ -81,6 +81,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/forgot-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request a Password reset link by email
+         * @description Always answers 202 without a body for any well-formed address — a live User, an unknown address, or a Deleted account — so the endpoint cannot be used to discover accounts. The Reset token is delivered by email, never in the response body.
+         */
+        post: operations["forgotPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/reset-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Complete a Password reset with a Reset token
+         * @description Sets a new password for the User the Reset token authorises and consumes the token. The token is single-use, valid for 30 minutes, and only the newest requested token is accepted. An invalid, expired, used, or superseded token returns 400 with `invalid_token`; a blank password returns 400 with `validation_error`. The response carries no body and never starts a session.
+         */
+        post: operations["resetPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/events": {
         parameters: {
             query?: never;
@@ -558,7 +598,7 @@ export interface components {
              */
             detail: string;
             /**
-             * @description Stable machine-readable code. One of validation_error, unauthorized, forbidden, not_found, conflict, too_many_requests, internal_error.
+             * @description Stable machine-readable code. One of validation_error, invalid_token, unauthorized, forbidden, not_found, conflict, too_many_requests, internal_error.
              * @example not_found
              */
             code?: string;
@@ -604,6 +644,16 @@ export interface components {
             email: string;
             /** Format: password */
             password: string;
+        };
+        ForgotPasswordRequest: {
+            /** Format: email */
+            email: string;
+        };
+        ResetPasswordRequest: {
+            /** @description The opaque Reset token delivered in the reset link. */
+            token: string;
+            /** Format: password */
+            newPassword: string;
         };
         AuthResponse: {
             accessToken: string;
@@ -937,6 +987,54 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Unauthorized"];
+        };
+    };
+    forgotPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ForgotPasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description Accepted. The response carries no body whether or not an account exists for the address. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    resetPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResetPasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description Password reset. The Reset token is consumed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     streamEvents: {

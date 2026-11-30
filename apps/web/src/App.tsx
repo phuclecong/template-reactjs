@@ -61,7 +61,27 @@ export function App() {
                   <LazyRoute path="/register" fallback={<AuthPageSkeleton />} />
                 }
               />
+              <Route
+                path="/forgot-password"
+                element={
+                  <LazyRoute
+                    path="/forgot-password"
+                    fallback={<AuthPageSkeleton />}
+                  />
+                }
+              />
             </Route>
+            {/* Public on purpose: a reset link must open whether the visitor is
+                signed in or signed out. Completing the reset clears the session. */}
+            <Route
+              path="/reset-password"
+              element={
+                <LazyRoute
+                  path="/reset-password"
+                  fallback={<AuthPageSkeleton />}
+                />
+              }
+            />
             <Route element={<ProtectedRoute />}>
               <Route element={<AppShellLayout />}>
                 <Route

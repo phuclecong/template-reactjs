@@ -1,6 +1,16 @@
 import type { AuthActionResponse, AuthProvider } from "@refinedev/core"
-import { login, register } from "@/utils/auth-client"
+import {
+  forgotPassword as forgotPasswordRequest,
+  login,
+  register,
+  resetPassword as resetPasswordRequest,
+} from "@/utils/auth-client"
+import type { components } from "@workspace/api/contract"
 import type { PublicUser, RoleSummary } from "@workspace/api/service"
+
+/** Request shapes come from the contract; consumers must not redeclare them. */
+type ForgotPasswordRequest = components["schemas"]["ForgotPasswordRequest"]
+type ResetPasswordRequest = components["schemas"]["ResetPasswordRequest"]
 
 /**
  * Refine authProvider (ADR-0002, ADR-0003). Login/register/logout call the auth
@@ -146,6 +156,19 @@ function toAuthResult(
   return { success: true, redirectTo: "/dashboard" }
 }
 
+/** Turns a failed password-reset response into an action error. */
+function toActionError(
+  result: { body: unknown },
+  fallback: string
+): AuthActionResponse {
+  const message =
+    (result.body as { message?: unknown } | null)?.message ?? fallback
+  return {
+    success: false,
+    error: new Error(typeof message === "string" ? message : fallback),
+  }
+}
+
 export const authProvider: AuthProvider = {
   async login(params: { email?: string; password?: string }) {
     const result = await login(params.email ?? "", params.password ?? "")
@@ -165,6 +188,31 @@ export const authProvider: AuthProvider = {
       }
     }
     return toAuthResult(result, "Please fill in name, email and password.")
+  },
+
+  async forgotPassword(params: Partial<ForgotPasswordRequest>) {
+    const result = await forgotPasswordRequest(params.email ?? "")
+    // A 202 means the request was accepted for any well-formed address. It
+    // never reveals whether an account exists and never starts a session.
+    if (result.status === 202) return { success: true }
+    return toActionError(result, "Could not send the reset link.")
+  },
+
+  async updatePassword(params: Partial<ResetPasswordRequest>) {
+    const result = await resetPasswordRequest(
+      params.token ?? "",
+      params.newPassword ?? ""
+    )
+    // A 204 means the Reset token was consumed and the credential written. The
+    // local session is cleared so a signed-in visitor who reset their password
+    // lands on the sign-in page instead of being bounced to the Dashboard.
+    if (result.status === 204) {
+      resetAuthState()
+      return { success: true }
+    }
+    // invalid_token (and any other failure) must not touch the session: the
+    // caller may still be signed in with the old credential.
+    return toActionError(result, "This reset link is invalid or has expired.")
   },
 
   async logout() {

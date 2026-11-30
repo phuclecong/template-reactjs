@@ -44,7 +44,33 @@ export const en = {
     submit: "Sign in",
     noAccount: "No account?",
     register: "Register",
+    forgotPassword: "Forgot password?",
+    passwordResetSuccess:
+      "Your password has been reset. Sign in with your new password.",
     failed: "Sign in failed.",
+  },
+  forgotPassword: {
+    title: "Forgot password?",
+    description:
+      "Enter your email address and we'll send you a link to reset your password.",
+    email: "Email",
+    submit: "Send reset link",
+    backToSignIn: "Back to sign in",
+    failed: "Could not send the reset link. Please try again.",
+    confirmation: {
+      title: "Check your inbox",
+      body: "If an account exists for that email address, you'll receive a password reset link shortly.",
+    },
+    mockResetLink: "Open the reset link (demo)",
+  },
+  resetPassword: {
+    title: "Reset password",
+    description: "Choose a new password for your account.",
+    newPassword: "New password",
+    submit: "Reset password",
+    invalidToken:
+      "This reset link is invalid or has expired. Request a new link to continue.",
+    requestNew: "Request a new reset link",
   },
   register: {
     title: "Register",

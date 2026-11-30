@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom"
+import { Link, useLocation } from "react-router-dom"
 import { useTranslation } from "react-i18next"
 import { useLogin } from "@refinedev/core"
 import { useMemo, useState } from "react"
@@ -11,6 +11,10 @@ import { Input } from "@workspace/ui/components/input"
 
 export function LoginForm() {
   const { t } = useTranslation()
+  const location = useLocation()
+  const passwordReset = Boolean(
+    (location.state as { passwordReset?: boolean } | null)?.passwordReset
+  )
   const { mutate: login, isPending } = useLogin<{
     email: string
     password: string
@@ -61,6 +65,11 @@ export function LoginForm() {
         className="flex w-full max-w-sm flex-col gap-4 text-sm"
       >
         <h1 className="text-lg font-medium">{t("login.title")}</h1>
+        {passwordReset ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            {t("login.passwordResetSuccess")}
+          </p>
+        ) : null}
         <Controller
           control={form.control}
           name="email"
@@ -105,6 +114,11 @@ export function LoginForm() {
         <Button type="submit" disabled={isPending}>
           {t("login.submit")}
         </Button>
+        <p>
+          <Link to="/forgot-password" className="text-primary underline">
+            {t("login.forgotPassword")}
+          </Link>
+        </p>
         <p className="text-muted-foreground">
           {t("login.noAccount")}{" "}
           <Link to="/register" className="text-primary underline">

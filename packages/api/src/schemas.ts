@@ -47,12 +47,35 @@ export const userRecordSchema = z.object({
   /** The identity of the Role the User holds; every User holds exactly one. */
   roleId: z.string(),
   password: z.string(),
+  // Optional while stored so seeded/legacy records stay valid; reads treat an
+  // absent version as zero. A Password reset bumps it to revoke old sessions.
+  passwordVersion: z.number().optional(),
   createdAt: z.string(),
   // Optional while stored so seeded/legacy records stay valid; responses fall
   // back to `createdAt` and to null for the Audit actor fields.
   updatedAt: z.string().optional(),
   createdBy: z.string().nullable().optional(),
   updatedBy: z.string().nullable().optional(),
+})
+
+/** How long a Reset token stays valid after it is requested. */
+export const RESET_TOKEN_TTL_MS = 30 * 60 * 1000
+
+/**
+ * A persisted Reset token (ADR-0024). `userId` is null when the requested
+ * address matched no live User; the pending record still exists so an unknown,
+ * a Deleted, and a registered address behave identically. `usedAt` marks a
+ * consumed token so it cannot be replayed.
+ */
+export const resetTokenRecordSchema = z.object({
+  token: z.string(),
+  /** The normalized email address the reset was requested for. */
+  email: z.email(),
+  /** The live User the token authorises, or null for an unknown address. */
+  userId: z.string().nullable(),
+  createdAt: z.string(),
+  expiresAt: z.string(),
+  usedAt: z.string().nullable().optional(),
 })
 
 /**
@@ -94,6 +117,7 @@ export const taskRecordSchema = z.object({
 })
 
 export type UserRecord = z.infer<typeof userRecordSchema>
+export type ResetTokenRecord = z.infer<typeof resetTokenRecordSchema>
 export type TaskRecord = z.infer<typeof taskRecordSchema>
 export type RoleRecord = z.infer<typeof roleRecordSchema>
 export type RoleSummary = z.infer<typeof roleSummarySchema>

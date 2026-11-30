@@ -4,6 +4,7 @@ export {
   ensureSeedRoles,
   ensureSeedUsers,
   resetDb,
+  resetTokens,
   roleSeeds,
   roles,
   seedDb,
@@ -12,13 +13,18 @@ export {
 } from "./collections"
 export {
   getUserByAccessToken,
+  latestPendingResetToken,
   loginUser,
   refreshAccessToken,
   registerUser,
+  requestPasswordReset,
+  resetPassword,
   toPublicUser,
 } from "./service"
 export type { AuthResponseBody, PublicUser, ServiceResult } from "./service"
 export type {
+  ResetTokenEntity,
+  ResetTokenRecord,
   RoleEntity,
   RoleRecord,
   RoleStatus,
