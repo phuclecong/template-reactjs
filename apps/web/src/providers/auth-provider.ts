@@ -161,12 +161,13 @@ function toActionError(
   result: { body: unknown },
   fallback: string
 ): AuthActionResponse {
-  const message =
-    (result.body as { message?: unknown } | null)?.message ?? fallback
-  return {
-    success: false,
-    error: new Error(typeof message === "string" ? message : fallback),
-  }
+  const body = result.body as { code?: unknown; message?: unknown } | null
+  const message = typeof body?.message === "string" ? body.message : fallback
+  // Keep the API's stable `code` on the error so the reset page can tell an
+  // invalid/expired link apart from a rejected password or a transport failure.
+  const error = new Error(message) as Error & { code?: string }
+  if (typeof body?.code === "string") error.code = body.code
+  return { success: false, error }
 }
 
 export const authProvider: AuthProvider = {

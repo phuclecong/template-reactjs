@@ -9,6 +9,26 @@ import { Button } from "@workspace/ui/components/button"
 import { Field, FieldError, FieldLabel } from "@workspace/ui/components/field"
 import { Input } from "@workspace/ui/components/input"
 
+/** Mirrors `MIN_PASSWORD_LENGTH` in the API contract. */
+const MIN_PASSWORD_LENGTH = 8
+
+/**
+ * The reason a reset failed. An invalid, expired, used, or superseded token is
+ * the one case that gets the dedicated "request a new link" copy; everything
+ * else (rejected password, rate limit, transport failure) reports what the API
+ * actually said instead of blaming the link.
+ */
+function resetFailureMessage(
+  error: unknown,
+  invalidTokenMessage: string
+): string {
+  if (error instanceof Error) {
+    const code = (error as Error & { code?: unknown }).code
+    if (code !== "invalid_token" && error.message) return error.message
+  }
+  return invalidTokenMessage
+}
+
 /**
  * Completes a Password reset with the Reset token carried in the link's query
  * string. The token is read, never rendered, and submitted beside the new
@@ -23,12 +43,19 @@ export function ResetPasswordForm() {
   const invalidateAuthStore = useInvalidateAuthStore()
   const [searchParams] = useSearchParams()
   const token = searchParams.get("token") ?? ""
-  const [failed, setFailed] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
+  const invalidTokenMessage = t("resetPassword.invalidToken")
 
   const schema = useMemo(
     () =>
       z.object({
-        newPassword: z.string().min(1, t("validation.required")),
+        newPassword: z
+          .string()
+          .min(1, t("validation.required"))
+          .min(
+            MIN_PASSWORD_LENGTH,
+            t("validation.passwordMin", { min: MIN_PASSWORD_LENGTH })
+          ),
       }),
     [t]
   )
@@ -39,28 +66,32 @@ export function ResetPasswordForm() {
     token: string
     newPassword: string
   }>({
-      mutationOptions: {
-        // Replacing the default handlers suppresses Refine's toast/redirect and
-        // keeps the outcome on the page.
-        onSuccess: (result) => {
-          if (typeof result !== "object" || result === null || !result.success) {
-            setFailed(true)
-            return
-          }
-          // The provider has already cleared the local session; invalidate the
-          // cached auth store so `RedirectIfAuthed` cannot bounce the visitor
-          // back to the Dashboard from a stale `auth.check`.
-          void invalidateAuthStore()
-          navigate("/login", {
-            replace: true,
-            state: { passwordReset: true },
-          })
-        },
-        onError: () => {
-          setFailed(true)
-        },
+    mutationOptions: {
+      // Replacing the default handlers suppresses Refine's toast/redirect and
+      // keeps the outcome on the page.
+      onSuccess: (result) => {
+        if (typeof result !== "object" || result === null || !result.success) {
+          const error =
+            typeof result === "object" && result !== null && "error" in result
+              ? result.error
+              : undefined
+          setFailure(resetFailureMessage(error, invalidTokenMessage))
+          return
+        }
+        // The provider has already cleared the local session; invalidate the
+        // cached auth store so `RedirectIfAuthed` cannot bounce the visitor
+        // back to the Dashboard from a stale `auth.check`.
+        void invalidateAuthStore()
+        navigate("/login", {
+          replace: true,
+          state: { passwordReset: true },
+        })
       },
-    })
+      onError: () => {
+        setFailure(invalidTokenMessage)
+      },
+    },
+  })
 
   const form = useForm<ResetPasswordValues>({
     resolver: zodResolver(schema),
@@ -68,7 +99,7 @@ export function ResetPasswordForm() {
   })
 
   function onSubmit(values: ResetPasswordValues) {
-    setFailed(false)
+    setFailure(null)
     updatePassword({ token, newPassword: values.newPassword })
   }
 
@@ -102,14 +133,11 @@ export function ResetPasswordForm() {
             </Field>
           )}
         />
-        {failed ? (
+        {failure ? (
           <div role="alert" className="flex flex-col gap-1">
-            <p className="text-destructive">{t("resetPassword.invalidToken")}</p>
+            <p className="text-destructive">{failure}</p>
             <p>
-              <Link
-                to="/forgot-password"
-                className="text-primary underline"
-              >
+              <Link to="/forgot-password" className="text-primary underline">
                 {t("resetPassword.requestNew")}
               </Link>
             </p>

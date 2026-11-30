@@ -301,8 +301,34 @@ describe("authProvider", () => {
     expect(result?.error?.message).toBe(
       "This reset link is invalid or has expired."
     )
+    expect((result?.error as Error & { code?: string })?.code).toBe(
+      "invalid_token"
+    )
     expect(getAuthToken()).toBe("mock.access")
     expect(getAuthUser()?.id).toBe("usr_1")
     expect(sessionStorage.getItem("auth.session")).not.toBeNull()
+  })
+
+  it("updatePassword keeps the API code and message for a rejected password", async () => {
+    resetPassword.mockResolvedValue({
+      status: 400,
+      body: {
+        code: "validation_error",
+        message: "Password must be at least 8 characters.",
+      },
+    })
+
+    const result = await authProvider.updatePassword?.({
+      token: "fresh-token",
+      newPassword: "short",
+    })
+
+    expect(result?.success).toBe(false)
+    expect(result?.error?.message).toBe(
+      "Password must be at least 8 characters."
+    )
+    expect((result?.error as Error & { code?: string })?.code).toBe(
+      "validation_error"
+    )
   })
 })

@@ -487,6 +487,7 @@ export const en = {
   validation: {
     required: "This field is required.",
     email: "Enter a valid email address.",
+    passwordMin: "Password must be at least {{min}} characters.",
   },
 }
 
