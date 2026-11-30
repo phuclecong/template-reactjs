@@ -64,6 +64,24 @@ _Avoid_: Batch update, mass edit
 The shared write path for a Bulk action: guard the selection, send one request, report per-row failures, emit the business event, clear the selection, and invalidate the list.
 _Avoid_: Batch pipeline, bulk flow
 
+### Import and export
+
+**Import**:
+Applying a CSV of Task rows to the collection: a row without an id creates a Task, a row with a known id updates that Task.
+_Avoid_: Upload, bulk create, sync
+
+**Import preview**:
+The classification of a parsed CSV before any write: which rows would create, which would update, and which are invalid and why.
+_Avoid_: Validation step, dry run
+
+**Row failure**:
+A CSV row the Import could not apply, identified by its position in the file and a reason; the other rows still apply.
+_Avoid_: Error row, batch failure
+
+**Export**:
+Writing the current Task view — its filters and sort — to a CSV that includes each Task's id so the file can be edited and Imported back.
+_Avoid_: Download, backup, dump
+
 **Locale**:
 A language and region pair (e.g. `en`, `vi`) used to translate the interface and format currency.
 _Avoid_: Language, region
