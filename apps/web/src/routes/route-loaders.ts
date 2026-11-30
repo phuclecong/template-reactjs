@@ -40,6 +40,10 @@ export const routeLoaders = {
     import("@/routes/settings").then((module) => ({
       default: module.SettingsPage,
     })),
+  "/profile": () =>
+    import("@/routes/profile").then((module) => ({
+      default: module.ProfilePage,
+    })),
 } satisfies Record<string, () => Promise<RouteModule>>
 
 export type RoutePath = keyof typeof routeLoaders

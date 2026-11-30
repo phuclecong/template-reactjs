@@ -30,6 +30,7 @@ export const en = {
       users: "Users",
       roles: "Roles",
       settings: "Settings",
+      profile: "Profile",
     },
     section: {
       manage: "Manage",
@@ -410,6 +411,17 @@ export const en = {
       unassigned: "No priority",
     },
     unassigned: "Unassigned",
+  },
+  profile: {
+    editProfile: "Edit profile",
+    title: "Edit profile",
+    details: "Profile",
+    name: "Name",
+    email: "Email",
+    role: "Role",
+    loading: "Loading profile…",
+    error: "Could not load your profile.",
+    retry: "Try again",
   },
   settings: {
     title: "Settings",

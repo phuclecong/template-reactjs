@@ -196,6 +196,31 @@ export function TablePageSkeleton({
   )
 }
 
+/**
+ * Profile shape: a page heading, one section heading, and three labelled value
+ * rows. Used both as the `/profile` route fallback and as the in-page read
+ * loading state.
+ */
+export function ProfilePageSkeleton() {
+  const { t } = useTranslation()
+
+  return (
+    <div className="flex max-w-lg flex-col gap-8 p-6 text-sm">
+      <Bar height={28} width={128} />
+      <div className="flex flex-col gap-4" aria-hidden="true">
+        <Bar height={20} width={96} />
+        {[0, 1, 2].map((row) => (
+          <div key={row} className="flex flex-col gap-1">
+            <Bar height={16} width={64} />
+            <Bar height={20} width={240} />
+          </div>
+        ))}
+      </div>
+      <LoadingAnnouncement label={t("profile.loading")} />
+    </div>
+  )
+}
+
 /** Form-shaped skeleton for the Settings route chunk. */
 export function SettingsPageSkeleton() {
   const { t } = useTranslation()

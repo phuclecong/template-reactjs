@@ -2568,3 +2568,54 @@ describe("task import", () => {
     }
   })
 })
+
+describe("current user profile", () => {
+  it("returns the authenticated caller without exposing a password", async () => {
+    const { accessToken } = await login("member@example.com", "memberpass")
+
+    const res = await api("/api/users/me", { token: accessToken })
+    expect(res.status).toBe(200)
+
+    const profile = (await res.json()) as Record<string, unknown> & {
+      role: { id: string; title: string; status: string }
+    }
+    expect(profile).toMatchObject({
+      id: "usr_member",
+      name: "Mia Member",
+      email: "member@example.com",
+      roleId: "rol_member",
+      role: { id: "rol_member", title: "Member", status: "active" },
+    })
+    expect(profile).not.toHaveProperty("password")
+    expect(JSON.stringify(profile)).not.toContain("memberpass")
+  })
+
+  it("resolves the caller from the bearer token", async () => {
+    const member = await login("member@example.com", "memberpass")
+    const admin = await login("admin@example.com", "adminpass")
+
+    const memberRes = await api("/api/users/me", {
+      token: member.accessToken,
+    })
+    const adminRes = await api("/api/users/me", { token: admin.accessToken })
+
+    expect(memberRes.status).toBe(200)
+    expect(adminRes.status).toBe(200)
+    const memberProfile = (await memberRes.json()) as { id: string }
+    const adminProfile = (await adminRes.json()) as { id: string }
+    expect(memberProfile.id).toBe("usr_member")
+    expect(adminProfile.id).toBe("usr_admin")
+  })
+
+  it("rejects a missing token with 401", async () => {
+    const res = await api("/api/users/me")
+    expect(res.status).toBe(401)
+    expect(await res.text()).not.toContain("memberpass")
+  })
+
+  it("rejects an invalid token with 401", async () => {
+    const res = await api("/api/users/me", { token: "not-a-valid-token" })
+    expect(res.status).toBe(401)
+    expect(await res.text()).not.toContain("memberpass")
+  })
+})

@@ -29,12 +29,14 @@ type SegmentLabelKey =
   | "shell.nav.users"
   | "shell.nav.roles"
   | "shell.nav.settings"
+  | "shell.nav.profile"
 
 const SEGMENT_LABELS: Record<string, SegmentLabelKey> = {
   tasks: "shell.nav.tasks",
   users: "shell.nav.users",
   roles: "shell.nav.roles",
   settings: "shell.nav.settings",
+  profile: "shell.nav.profile",
 }
 
 const SIDEBAR_COOKIE_NAME = "sidebar_state"
