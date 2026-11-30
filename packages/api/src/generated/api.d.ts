@@ -13,7 +13,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Register a new account */
+        /**
+         * Register a new account
+         * @description Creates a new Member and starts a session. Email uniqueness applies to live Users only: registering the email of a Deleted account creates a brand-new User identity rather than reviving the old row, while the email of a live User still returns 409.
+         */
         post: operations["register"];
         delete?: never;
         options?: never;
@@ -30,7 +33,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Log in with email and password */
+        /**
+         * Log in with email and password
+         * @description Starts a session for a live User with valid credentials. A Deleted User cannot log in and receives 401.
+         */
         post: operations["login"];
         delete?: never;
         options?: never;
@@ -47,7 +53,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Exchange a refresh token for a new access token */
+        /**
+         * Exchange a refresh token for a new access token
+         * @description Rotates a refresh token for a live User. Deleting a User revokes all of their active sessions, so a Deleted User's refresh returns 401.
+         */
         post: operations["refresh"];
         delete?: never;
         options?: never;
@@ -72,6 +81,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Subscribe to live invalidation events
+         * @description Streams Server-Sent Events on the requested channel. Each `live` event carries the ids of the Tasks that changed; clients treat it as an invalidation signal and refetch the authoritative data. The access token travels as a query parameter because `EventSource` cannot set an `Authorization` header. A Deleted User's token is rejected with 401.
+         */
+        get: operations["streamEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/users": {
         parameters: {
             query?: never;
@@ -79,7 +108,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List all users */
+        /**
+         * List all users
+         * @description Lists live Users only. Deleted Users are excluded from both the results and `x-total-count`.
+         */
         get: operations["listUsers"];
         put?: never;
         post?: never;
@@ -96,14 +128,21 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get the authenticated user's profile */
+        /**
+         * Get the authenticated user's profile
+         * @description Returns the live authenticated User. A Deleted User's access token is rejected with 401.
+         */
         get: operations["getCurrentUser"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Update the authenticated user's profile
+         * @description Updates the authenticated User's own name. The name is trimmed and must be between 1 and 100 characters. Email is deliberately not accepted; changing it is a separate contract change. A Deleted User's access token is rejected with 401.
+         */
+        patch: operations["updateCurrentUser"];
         trace?: never;
     };
     "/users/{id}/role": {
@@ -119,7 +158,10 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Change a user's role (admin only) */
+        /**
+         * Change a user's role (admin only)
+         * @description Changes the Role held by a live User; a Deleted User returns 404. Assigns a live, active Role: a Deleted Role cannot be assigned and is rejected with 400. Demoting the last live Administrator is forbidden. The change records the acting administrator as the User's last updater.
+         */
         patch: operations["updateUserRole"];
         trace?: never;
     };
@@ -133,7 +175,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete a user (admin only) */
+        /**
+         * Delete a user (admin only)
+         * @description Soft-deletes a live User. The account disappears from user reads and counts, all of its active sessions are revoked, and its Tasks are unassigned (not deleted). The Deleted User's access token, login, refresh, and event stream return 401, and a repeated DELETE returns 404. An admin cannot delete their own account or the last live Administrator. The Deleted email can be registered again as a new identity. The audit fields are server-managed and ignored if supplied.
+         */
         delete: operations["deleteUser"];
         options?: never;
         head?: never;
@@ -147,10 +192,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List all tasks */
+        /**
+         * List all tasks
+         * @description Returns live tasks only. Deleted Tasks are excluded from the result and from `x-total-count`.
+         */
         get: operations["listTasks"];
         put?: never;
-        /** Create a task */
+        /**
+         * Create a task
+         * @description Creates a Task assigned to a live User and records the authenticated caller as its Audit actor. A Deleted assignee is rejected with 400. The audit fields are server-managed and ignored if supplied.
+         */
         post: operations["createTask"];
         delete?: never;
         options?: never;
@@ -171,7 +222,10 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Update several tasks at once (members may only update their own tasks) */
+        /**
+         * Update several tasks at once (members may only update their own tasks)
+         * @description Applies the supplied fields to each live Task and advances its last-writer audit pair. Ids that are missing or Deleted are reported as `not_found`. A Deleted assignee is rejected with 400.
+         */
         patch: operations["bulkUpdateTasks"];
         trace?: never;
     };
@@ -186,9 +240,29 @@ export interface paths {
         put?: never;
         /**
          * Preview or apply a Task CSV import (administrators only)
-         * @description Classifies parsed CSV rows as create, update, or invalid. With `dryRun: true` it returns only the plan and writes nothing; otherwise valid rows are written best-effort and per-row results are returned. Rows with a known id update that Task, rows with an empty or omitted id create one, and an unknown id is a Row failure. Only columns present in a row are written. Limits are 5,000 rows and 5 MB.
+         * @description Classifies parsed CSV rows as create, update, or invalid. With `dryRun: true` it returns only the plan and writes nothing; otherwise valid rows are written in file order in a single transaction and per-row results are returned. Per-row validation failures are reported and do not discard the valid rows. Rows with a known id update that Task, rows with an empty or omitted id create one, and an unknown id is a Row failure. Only columns present in a row are written. Limits are 5,000 rows and 5 MB.
          */
         post: operations["importTasks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export the filtered task view as CSV
+         * @description Returns every live Task matching the same filters and sort as the Task list, as a UTF-8 CSV attachment named `tasks.csv`. The header row is `id,title,description,status,priority,assignee,dueDate`; the assignee is the live User's email, or an empty cell when the Task is unassigned or points at a missing or Deleted User. `_start` and `_end` are not accepted: the whole filtered view is exported. The CSV uses RFC 4180 minimal quoting and CRLF line endings. The response carries `Content-Disposition: attachment; filename="tasks.csv"` and no `x-total-count` header; zero matching Tasks yields a header-only file.
+         */
+        get: operations["exportTasks"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -202,15 +276,24 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get a task by id */
+        /**
+         * Get a task by id
+         * @description Returns a live task. A Deleted Task is treated as nonexistent and returns 404.
+         */
         get: operations["getTask"];
         put?: never;
         post?: never;
-        /** Delete a task (members may only delete their own tasks) */
+        /**
+         * Delete a task (members may only delete their own tasks)
+         * @description Soft-deletes a live task. The Task is excluded from all reads, lists, totals, and dashboard aggregates. Deleting an already Deleted Task returns 404.
+         */
         delete: operations["deleteTask"];
         options?: never;
         head?: never;
-        /** Update a task (members may only update their own tasks) */
+        /**
+         * Update a task (members may only update their own tasks)
+         * @description Updates a live task. A Deleted Task returns 404 and cannot be mutated.
+         */
         patch: operations["updateTask"];
         trace?: never;
     };
@@ -221,10 +304,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List all roles */
+        /**
+         * List all roles
+         * @description Lists live roles only. Deleted Roles are excluded from the list and from `x-total-count`.
+         */
         get: operations["listRoles"];
         put?: never;
-        /** Create a role (administrators only) */
+        /**
+         * Create a role (administrators only)
+         * @description Creates a Role with a title that is unique case-insensitively among live Roles; creating a Role with a Deleted Role's title succeeds, while a live duplicate returns 409. The audit fields are server-managed and ignored if supplied.
+         */
         post: operations["createRole"];
         delete?: never;
         options?: never;
@@ -247,7 +336,7 @@ export interface paths {
         head?: never;
         /**
          * Update several roles at once (administrators only)
-         * @description Partial update of `description` and/or `status` on several roles. Titles cannot be bulk edited because they are unique. Per-id failures are reported in the response. System Roles cannot be set to `inactive`.
+         * @description Partial update of `description` and/or `status` on several roles. Titles cannot be bulk edited because they are unique. Per-id failures are reported in the response. System Roles cannot be set to `inactive`. Ids that are missing or Deleted are reported as `not_found`.
          */
         patch: operations["bulkUpdateRoles"];
         trace?: never;
@@ -263,7 +352,7 @@ export interface paths {
         put?: never;
         /**
          * Delete several roles at once (administrators only)
-         * @description Deletes several roles. Per-id failures are reported in the response. System Roles and roles held by a User cannot be deleted.
+         * @description Soft-deletes several roles. Per-id failures are reported in the response. Ids that are missing or Deleted are reported as `not_found`. System Roles and roles held by a live User cannot be deleted; a Role held only by Deleted users can be deleted.
          */
         post: operations["bulkDeleteRoles"];
         delete?: never;
@@ -279,20 +368,23 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get a role by id */
+        /**
+         * Get a role by id
+         * @description Returns a Deleted Role as 404, just like an id that never existed.
+         */
         get: operations["getRole"];
         put?: never;
         post?: never;
         /**
          * Delete a role (administrators only)
-         * @description A System Role or a Role held by a User cannot be deleted.
+         * @description Soft-deletes the Role and returns 204; the Role then returns 404 and is excluded from lists and totals. An already-Deleted Role is 404. A System Role, or a Role held by a live User, cannot be deleted (409); a Role held only by Deleted users can be deleted. A Deleted Role's title becomes available for reuse.
          */
         delete: operations["deleteRole"];
         options?: never;
         head?: never;
         /**
          * Partially update a role (administrators only)
-         * @description Only the supplied fields change. `id` and `createdAt` are immutable, and server-managed timestamps cannot be set by the client. A System Role cannot be set to `inactive`.
+         * @description Only the supplied fields change. `id` and `createdAt` are immutable, and server-managed timestamps cannot be set by the client. A System Role cannot be set to `inactive`. A Deleted Role is not found (404). The title must be unique among live roles, so a Deleted Role's title can be reused.
          */
         patch: operations["updateRole"];
         trace?: never;
@@ -304,7 +396,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get the Task summary the Dashboard renders */
+        /**
+         * Get the Task summary the Dashboard renders
+         * @description Aggregates live Tasks only; Deleted Tasks are excluded from every total, distribution, and bucket.
+         */
         get: operations["getDashboardSummary"];
         put?: never;
         post?: never;
@@ -322,7 +417,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Update the authenticated user's password */
+        /**
+         * Update the authenticated user's password
+         * @description Rejects a wrong current password with 400 and revokes every other session. The authenticated User is recorded as its own last updater; login, refresh, and logout do not change the User's audit fields.
+         */
         put: operations["updatePassword"];
         post?: never;
         delete?: never;
@@ -342,22 +440,32 @@ export interface components {
             title: string;
             description: string | null;
             status: components["schemas"]["RoleStatus"];
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description When the Role was created; server-managed.
+             */
             createdAt: string;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description When the Role was last changed; server-managed.
+             */
             updatedAt: string;
+            /** @description User id of the Audit actor who created the Role; server-managed and ignored if supplied. Null for system-created rows such as seeded System Roles. */
+            createdBy: string | null;
+            /** @description User id of the Audit actor who last changed the Role; server-managed and ignored if supplied. Null for system-created rows such as seeded System Roles. */
+            updatedBy: string | null;
         };
-        /** @description `status` defaults to `active`. */
+        /** @description `status` defaults to `active`. `createdAt`, `updatedAt`, `createdBy`, and `updatedBy` are server-managed and ignored if supplied. */
         RoleCreateRequest: {
-            /** @description Trimmed before storage; must be unique case-insensitively. */
+            /** @description Trimmed before storage; must be unique case-insensitively among live roles. A Deleted Role's title can be reused. */
             title: string;
             /** @description Trimmed before storage; a blank value is stored as null. */
             description?: string | null;
             status?: components["schemas"]["RoleStatus"];
         };
-        /** @description Only the supplied fields change. `id`, `createdAt`, and `updatedAt` are server-managed and cannot be set. */
+        /** @description Only the supplied fields change. `id`, `createdAt`, `updatedAt`, `createdBy`, and `updatedBy` are server-managed and cannot be set. */
         RoleUpdateRequest: {
-            /** @description Trimmed before storage; must be unique case-insensitively. */
+            /** @description Trimmed before storage; must be unique case-insensitively among live roles. A Deleted Role's title can be reused. */
             title?: string;
             /** @description Trimmed before storage; a blank value is stored as null. */
             description?: string | null;
@@ -469,8 +577,20 @@ export interface components {
             /** @description The identity of the Role the User holds. */
             roleId: string;
             role: components["schemas"]["RoleSummary"];
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description When the User was created; server-managed.
+             */
             createdAt: string;
+            /**
+             * Format: date-time
+             * @description When the User was last changed; server-managed.
+             */
+            updatedAt: string;
+            /** @description User id of the Audit actor who created the User; server-managed and ignored if supplied. Null for seeded and legacy Users. */
+            createdBy: string | null;
+            /** @description User id of the Audit actor who last changed the User; server-managed and ignored if supplied. Null for seeded and legacy Users. */
+            updatedBy: string | null;
         };
         RegisterRequest: {
             name: string;
@@ -498,8 +618,12 @@ export interface components {
             refreshToken: string;
             user: components["schemas"]["User"];
         };
+        UpdateProfileRequest: {
+            /** @description The User's display name. Trimmed before validation; an empty or whitespace-only value is rejected with 400. */
+            name: string;
+        };
         UpdateRoleRequest: {
-            /** @description The identity of an existing, active Role to assign. Unknown or inactive Roles are rejected with 400. */
+            /** @description The identity of an existing, active, live Role to assign. Unknown, inactive, or Deleted Roles are rejected with 400. */
             roleId: string;
         };
         Task: {
@@ -515,11 +639,22 @@ export interface components {
              * @description ISO 8601 UTC instant. Legacy date-only values are interpreted as local midnight and normalized to an instant on read.
              */
             dueDate?: string | null;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description When the Task was created; server-managed.
+             */
             createdAt: string;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description When the Task was last changed; server-managed.
+             */
             updatedAt: string;
+            /** @description User id of the Audit actor who created the Task; server-managed and ignored if supplied. Null for system-created rows. */
+            createdBy: string | null;
+            /** @description User id of the Audit actor who last changed the Task; server-managed and ignored if supplied. Null for system-created rows. */
+            updatedBy: string | null;
         };
+        /** @description `createdAt`, `updatedAt`, `createdBy`, and `updatedBy` are server-managed and ignored if supplied. */
         TaskCreateRequest: {
             title: string;
             description?: string | null;
@@ -533,6 +668,7 @@ export interface components {
              */
             dueDate?: string | null;
         };
+        /** @description Only the supplied fields change. `id`, `createdAt`, `updatedAt`, `createdBy`, and `updatedBy` are server-managed and cannot be set. */
         TaskUpdateRequest: {
             title?: string;
             description?: string | null;
@@ -601,8 +737,11 @@ export interface components {
             action: "create" | "update" | "invalid";
             /** @description The target Task id for an update. */
             id?: string;
-            /** @description Why the row is invalid; present only for invalid entries. */
-            reason?: string;
+            /**
+             * @description The stable seven-token reason vocabulary; present only for invalid entries.
+             * @enum {string}
+             */
+            reason?: "duplicate_id" | "not_found" | "invalid_title" | "invalid_status" | "invalid_priority" | "unknown_assignee" | "invalid_due_date";
         };
         TaskImportPreviewSummary: {
             create: number;
@@ -619,8 +758,11 @@ export interface components {
             status: "created" | "updated" | "failed";
             /** @description The Task id for a created or updated row. */
             id?: string;
-            /** @description Why the row failed; present only for failed entries. */
-            reason?: string;
+            /**
+             * @description The stable seven-token reason vocabulary; present only for failed entries.
+             * @enum {string}
+             */
+            reason?: "duplicate_id" | "not_found" | "invalid_title" | "invalid_status" | "invalid_priority" | "unknown_assignee" | "invalid_due_date";
         };
         TaskImportApplySummary: {
             created: number;
@@ -797,6 +939,41 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
         };
     };
+    streamEvents: {
+        parameters: {
+            query: {
+                /** @description The resource channel to subscribe to. */
+                channel: "resources/tasks";
+                /** @description A valid access token (JWT). */
+                access_token: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description An open event stream. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description The channel is unknown or a query value is invalid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     listUsers: {
         parameters: {
             query?: {
@@ -822,7 +999,7 @@ export interface operations {
             /** @description List of users. */
             200: {
                 headers: {
-                    /** @description Total number of users matching the filters before pagination. */
+                    /** @description Total number of live users matching the filters before pagination. */
                     "x-total-count"?: number;
                     [name: string]: unknown;
                 };
@@ -851,6 +1028,32 @@ export interface operations {
                     "application/json": components["schemas"]["User"];
                 };
             };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    updateCurrentUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateProfileRequest"];
+            };
+        };
+        responses: {
+            /** @description The updated authenticated user. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
         };
     };
@@ -895,7 +1098,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Deleted. */
+            /** @description Deleted (soft-deleted). */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -940,7 +1143,7 @@ export interface operations {
             /** @description List of tasks. */
             200: {
                 headers: {
-                    /** @description Total number of tasks matching the filters before pagination. */
+                    /** @description Total number of live tasks matching the filters before pagination. Deleted Tasks are excluded. */
                     "x-total-count"?: number;
                     [name: string]: unknown;
                 };
@@ -1030,6 +1233,53 @@ export interface operations {
             403: components["responses"]["Forbidden"];
         };
     };
+    exportTasks: {
+        parameters: {
+            query?: {
+                /** @description Case-insensitive substring match on the title. */
+                q?: string;
+                /** @description Repeat the parameter to match any of several statuses (OR). */
+                status?: components["schemas"]["Status"][];
+                /** @description Repeat the parameter to match any of several priorities (OR). */
+                priority?: ("low" | "medium" | "high")[];
+                /** @description Repeat the parameter to match tasks assigned to any of several users (OR). The literal "unassigned" matches tasks with no assignee and can be combined with user ids. */
+                assigneeId?: string[];
+                /** @description Inclusive lower bound on the due date as an ISO 8601 date-time. Date-only values are rejected. */
+                dueDate_gte?: string;
+                /** @description Inclusive upper bound on the due date as an ISO 8601 date-time. Date-only values are rejected. */
+                dueDate_lte?: string;
+                /** @description Field to sort by: `title`, `status`, `priority`, or `dueDate`. Defaults to `title`. */
+                _sort?: string;
+                /** @description Sort direction. Defaults to `asc`. */
+                _order?: "asc" | "desc";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CSV of every live Task matching the filters, including a header row. Sent as `Content-Disposition: attachment; filename="tasks.csv"`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            /** @description Filter validation mirrors the Task list: an unknown `_sort` field or assignee id is a 400, while an invalid `status`, `priority`, `_order`, or a date-only due-date bound is a 422. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
     getTask: {
         parameters: {
             query?: never;
@@ -1065,7 +1315,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Deleted. */
+            /** @description Soft-deleted. The task is excluded from all reads and aggregates. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -1142,7 +1392,7 @@ export interface operations {
             /** @description List of roles. */
             200: {
                 headers: {
-                    /** @description Total number of roles matching the filters before pagination. */
+                    /** @description Total number of live roles matching the filters before pagination. Deleted Roles are excluded. */
                     "x-total-count"?: number;
                     [name: string]: unknown;
                 };

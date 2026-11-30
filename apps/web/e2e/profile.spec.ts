@@ -1,16 +1,18 @@
-import { expect, test } from "@playwright/test"
+import { expect, test, type Page } from "@playwright/test"
 
 import { login } from "./helpers"
+
+async function openProfile(page: Page) {
+  await page.locator('[data-sidebar="footer"]').getByRole("button").click()
+  await page.getByRole("menuitem", { name: "Edit profile" }).click()
+  await expect(page).toHaveURL(/\/profile$/)
+}
 
 test("opens the profile from the sidebar footer and shows the authenticated identity", async ({
   page,
 }) => {
   await login(page, "member@example.com", "memberpass")
-
-  await page.locator('[data-sidebar="footer"]').getByRole("button").click()
-  await page.getByRole("menuitem", { name: "Edit profile" }).click()
-
-  await expect(page).toHaveURL(/\/profile$/)
+  await openProfile(page)
 
   const breadcrumb = page.getByRole("navigation", { name: "breadcrumb" })
   await expect(breadcrumb.getByText("Profile")).toBeVisible()
@@ -24,10 +26,60 @@ test("opens the profile from the sidebar footer and shows the authenticated iden
   ).toBeVisible()
 
   // The prefilled identity comes from GET /users/me, not just the session.
-  await expect(main.getByText("Mia Member")).toBeVisible()
+  await expect(main.getByLabel("Name")).toHaveValue("Mia Member")
   await expect(main.getByText("member@example.com")).toBeVisible()
   await expect(main.getByText("Member", { exact: true })).toBeVisible()
 
-  // Email, Role, and the pending name edit are static rows, not inputs.
-  await expect(main.getByRole("textbox")).toHaveCount(0)
+  // Email and Role are static rows; the name is the only input.
+  await expect(main.getByRole("textbox")).toHaveCount(1)
+
+  // Nothing to save until the name changes.
+  await expect(
+    main.getByRole("button", { name: "Save changes" })
+  ).toBeDisabled()
+})
+
+test("edits the name, updates the sidebar footer without reload, and persists", async ({
+  page,
+}) => {
+  await login(page, "member@example.com", "memberpass")
+  await openProfile(page)
+
+  const main = page.getByRole("main")
+  const footer = page.locator('[data-sidebar="footer"]')
+  const nameInput = main.getByLabel("Name")
+  const save = main.getByRole("button", { name: "Save changes" })
+
+  await expect(nameInput).toHaveValue("Mia Member")
+  await expect(save).toBeDisabled()
+
+  // Empty is rejected with the localized required message.
+  await nameInput.fill("")
+  await expect(save).toBeEnabled()
+  await save.click()
+  await expect(main.getByText("This field is required.")).toBeVisible()
+
+  // Whitespace-only is rejected after trimming.
+  await nameInput.fill("   ")
+  await save.click()
+  await expect(main.getByText("This field is required.")).toBeVisible()
+
+  // A valid save succeeds and returns the form to pristine.
+  await nameInput.fill("  Mia Renamed  ")
+  await save.click()
+  await expect(page.getByText("Profile updated")).toBeVisible()
+
+  // The sidebar footer reflects the trimmed name without a reload.
+  await expect(footer.getByText("Mia Renamed")).toBeVisible()
+  await expect(save).toBeDisabled()
+
+  // The change survives a reload and the session is still valid.
+  await page.reload()
+  await expect(page).toHaveURL(/\/profile$/)
+  await expect(main.getByLabel("Name")).toHaveValue("Mia Renamed")
+  await expect(footer.getByText("Mia Renamed")).toBeVisible()
+
+  // Still signed in: the footer menu still offers Sign out.
+  await footer.getByRole("button").click()
+  await expect(page.getByRole("menuitem", { name: "Sign out" })).toBeVisible()
 })
