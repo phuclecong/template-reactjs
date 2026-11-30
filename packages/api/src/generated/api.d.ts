@@ -175,6 +175,26 @@ export interface paths {
         patch: operations["bulkUpdateTasks"];
         trace?: never;
     };
+    "/tasks/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview or apply a Task CSV import (administrators only)
+         * @description Classifies parsed CSV rows as create, update, or invalid. With `dryRun: true` it returns only the plan and writes nothing; otherwise valid rows are written best-effort and per-row results are returned. Rows with a known id update that Task, rows with an empty or omitted id create one, and an unknown id is a Row failure. Only columns present in a row are written. Limits are 5,000 rows and 5 MB.
+         */
+        post: operations["importTasks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks/{id}": {
         parameters: {
             query?: never;
@@ -546,6 +566,66 @@ export interface components {
         BulkFailure: {
             id: string;
             reason: string;
+        };
+        TaskImportRequest: {
+            /** @description When true, classify the rows and return the plan without writing. */
+            dryRun: boolean;
+            /** @description Parsed CSV rows. Each row carries its 1-based line number and only the columns present in the header. */
+            rows: components["schemas"]["TaskImportRow"][];
+        };
+        TaskImportRow: {
+            /** @description The row's 1-based line in the CSV file. */
+            line: number;
+            /** @description An empty or omitted id creates a Task; a known id updates it; an unknown id is a Row failure. Duplicate ids make every occurrence invalid. */
+            id?: string;
+            /** @description Required and non-empty; an empty title is a Row failure. */
+            title?: string;
+            /** @description An empty cell clears the field. */
+            description?: string;
+            /** @description An exact lowercase Status. An empty cell takes `todo` on a create but is a Row failure on an update. */
+            status?: string;
+            /** @description An exact lowercase Priority; an empty cell clears it. */
+            priority?: string;
+            /** @description The Assignee's email; an unknown email is a Row failure and an empty cell means unassigned. */
+            assignee?: string;
+            /** @description An ISO 8601 date-time with `Z` or an offset; an empty cell clears it. */
+            dueDate?: string;
+        };
+        TaskImportPreviewResponse: {
+            plan: components["schemas"]["TaskImportPlanEntry"][];
+            summary: components["schemas"]["TaskImportPreviewSummary"];
+        };
+        TaskImportPlanEntry: {
+            line: number;
+            /** @enum {string} */
+            action: "create" | "update" | "invalid";
+            /** @description The target Task id for an update. */
+            id?: string;
+            /** @description Why the row is invalid; present only for invalid entries. */
+            reason?: string;
+        };
+        TaskImportPreviewSummary: {
+            create: number;
+            update: number;
+            invalid: number;
+        };
+        TaskImportApplyResponse: {
+            results: components["schemas"]["TaskImportResultEntry"][];
+            summary: components["schemas"]["TaskImportApplySummary"];
+        };
+        TaskImportResultEntry: {
+            line: number;
+            /** @enum {string} */
+            status: "created" | "updated" | "failed";
+            /** @description The Task id for a created or updated row. */
+            id?: string;
+            /** @description Why the row failed; present only for failed entries. */
+            reason?: string;
+        };
+        TaskImportApplySummary: {
+            created: number;
+            updated: number;
+            failed: number;
         };
         PasswordUpdateRequest: {
             /** Format: password */
@@ -921,6 +1001,33 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+        };
+    };
+    importTasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskImportRequest"];
+            };
+        };
+        responses: {
+            /** @description The Import preview plan for a dry run, or the per-row results of an apply. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskImportPreviewResponse"] | components["schemas"]["TaskImportApplyResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     getTask: {

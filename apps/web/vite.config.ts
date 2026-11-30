@@ -64,9 +64,6 @@ export default defineConfig({
       // client in `@/utils/http-client`. The stub satisfies module evaluation
       // and throws if the unused default transport is ever called.
       axios: path.resolve(__dirname, "./src/utils/stubs/axios.ts"),
-      // `@refinedev/core` also imports papaparse eagerly for its unused
-      // `useExport` hook. The stub throws if export is ever invoked.
-      papaparse: path.resolve(__dirname, "./src/utils/stubs/papaparse.ts"),
     },
     // pnpm monorepo: `@workspace/ui` and `@workspace/shared-lib` are linked via
     // symlink and each declares its own `react`/`react-dom`. Force a single

@@ -1,0 +1,5 @@
+id,title,status,priority,assignee
+,Imported Alpha,todo,low,member@example.com
+tsk_001,Author the OpenAPI contract (imported),done,high,admin@example.com
+,Imported Bad Status,nope,low,member@example.com
+,Imported Bad Assignee,todo,low,ghost@example.com

@@ -1,4 +1,9 @@
-import { expect, type Locator, type Page } from "@playwright/test"
+import {
+  expect,
+  type ConsoleMessage,
+  type Locator,
+  type Page,
+} from "@playwright/test"
 
 /**
  * The single scroll container inside the fitted table. It carries the
@@ -203,4 +208,60 @@ export async function login(page: Page, email: string, password: string) {
   await page.getByRole("button", { name: "Sign in" }).click()
   await dashboardLoaded
   await expect(page).toHaveURL(/\/dashboard$/)
+}
+
+/** Open the Tasks list from the sidebar and wait for its table. */
+export async function openTasks(page: Page) {
+  await page
+    .locator('[data-sidebar="menu-button"]', { hasText: "Tasks" })
+    .click()
+  await expect(page).toHaveURL(/\/tasks$/)
+  await expect(page.getByRole("table")).toBeVisible()
+}
+
+/** Sign in, then open the Tasks list. */
+export async function loginToTasks(
+  page: Page,
+  email: string,
+  password: string
+) {
+  await login(page, email, password)
+  await openTasks(page)
+}
+
+/**
+ * Find the first structured event the observability sink logged to the browser
+ * console. The sink writes one JSON object per console call.
+ */
+export async function findConsoleEvent(
+  messages: ConsoleMessage[],
+  event: string
+): Promise<
+  | {
+      kind?: string
+      event?: string
+      data?: Record<string, unknown>
+    }
+  | undefined
+> {
+  for (const message of messages) {
+    const value = await message
+      .args()[0]
+      ?.jsonValue()
+      .catch(() => undefined)
+    if (
+      value !== null &&
+      typeof value === "object" &&
+      !Array.isArray(value) &&
+      (value as { kind?: string }).kind === "event" &&
+      (value as { event?: string }).event === event
+    ) {
+      return value as {
+        kind?: string
+        event?: string
+        data?: Record<string, unknown>
+      }
+    }
+  }
+  return undefined
 }
