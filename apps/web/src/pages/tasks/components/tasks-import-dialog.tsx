@@ -1,8 +1,10 @@
-import { useEffect, useRef, type ChangeEvent } from "react"
+import { useRef, useState, type ChangeEvent } from "react"
 import { useTranslation } from "react-i18next"
 import type {
+  TaskImportApplyResponse,
   TaskImportPlanEntry,
   TaskImportPreviewResponse,
+  TaskImportResultEntry,
   TaskImportRow,
 } from "@workspace/api/schemas"
 import { Button } from "@workspace/ui/components/button"
@@ -16,50 +18,40 @@ import {
 } from "@workspace/ui/components/dialog"
 
 import { useTasksImport } from "@/pages/tasks/hooks/use-tasks-import"
-
-/**
- * The endpoint's Row-failure vocabulary, mapped to translation keys so a new
- * reason is a type error here rather than an untranslated string in the UI.
- */
-const REASON_KEYS = {
-  duplicate_id: "tasks.import.reasons.duplicate_id",
-  not_found: "tasks.import.reasons.not_found",
-  invalid_title: "tasks.import.reasons.invalid_title",
-  invalid_status: "tasks.import.reasons.invalid_status",
-  invalid_priority: "tasks.import.reasons.invalid_priority",
-  unknown_assignee: "tasks.import.reasons.unknown_assignee",
-  invalid_due_date: "tasks.import.reasons.invalid_due_date",
-} as const
-
-type KnownReason = keyof typeof REASON_KEYS
-
-function isKnownReason(reason: string): reason is KnownReason {
-  return reason in REASON_KEYS
-}
+import { translateTaskImportReason } from "@/pages/tasks/utils/import"
 
 export type TasksImportPreview = {
   rows: TaskImportRow[]
   summary: TaskImportPreviewResponse["summary"]
 }
 
+/** The dialog's apply phase, separate from the parsed-file preview state. */
+type ApplyState =
+  | { status: "idle" }
+  | { status: "applying" }
+  | { status: "result"; result: TaskImportApplyResponse }
+
 function ReasonLabel({ reason }: { reason?: string }) {
   const { t } = useTranslation()
-  if (!reason) return null
-  if (!isKnownReason(reason)) return <>{reason}</>
-  return <>{t(REASON_KEYS[reason])}</>
+  const label = translateTaskImportReason(t, reason)
+  if (!label) return null
+  return <>{label}</>
 }
 
-function InvalidRows({ plan }: { plan: TaskImportPlanEntry[] }) {
+/** One table shared by the preview's invalid rows and the apply's failures. */
+function FailureRows({
+  label,
+  rows,
+}: {
+  label: string
+  rows: { line: number; reason?: string }[]
+}) {
   const { t } = useTranslation()
-  const invalid = plan.filter((entry) => entry.action === "invalid")
-  if (invalid.length === 0) return null
+  if (rows.length === 0) return null
 
   return (
-    <section
-      className="flex flex-col gap-2"
-      aria-label={t("tasks.import.invalidRows")}
-    >
-      <h3 className="text-sm font-medium">{t("tasks.import.invalidRows")}</h3>
+    <section className="flex flex-col gap-2" aria-label={label}>
+      <h3 className="text-sm font-medium">{label}</h3>
       <div className="max-h-56 overflow-auto rounded-md border">
         <table className="w-full text-left text-sm">
           <thead className="bg-muted/50">
@@ -73,7 +65,7 @@ function InvalidRows({ plan }: { plan: TaskImportPlanEntry[] }) {
             </tr>
           </thead>
           <tbody>
-            {invalid.map((entry) => (
+            {rows.map((entry) => (
               <tr key={entry.line} className="border-t">
                 <td className="px-3 py-2 tabular-nums">{entry.line}</td>
                 <td className="px-3 py-2">
@@ -88,14 +80,52 @@ function InvalidRows({ plan }: { plan: TaskImportPlanEntry[] }) {
   )
 }
 
+function InvalidRows({ plan }: { plan: TaskImportPlanEntry[] }) {
+  const { t } = useTranslation()
+  return (
+    <FailureRows
+      label={t("tasks.import.invalidRows")}
+      rows={plan
+        .filter((entry) => entry.action === "invalid")
+        .map((entry) => ({ line: entry.line, reason: entry.reason }))}
+    />
+  )
+}
+
+/** The apply result: created/updated/failed counts plus every Row failure. */
+function ImportResult({ result }: { result: TaskImportApplyResponse }) {
+  const { t } = useTranslation()
+  const { summary } = result
+  const failed: TaskImportResultEntry[] = result.results.filter(
+    (entry) => entry.status === "failed"
+  )
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="grid grid-cols-3 gap-2 rounded-md border p-3 text-center text-sm">
+        <p>{t("tasks.import.result.created", { count: summary.created })}</p>
+        <p>{t("tasks.import.result.updated", { count: summary.updated })}</p>
+        <p>{t("tasks.import.result.failed", { count: summary.failed })}</p>
+      </div>
+      <FailureRows
+        label={t("tasks.import.failedRows")}
+        rows={failed.map((entry) => ({
+          line: entry.line,
+          reason: entry.reason,
+        }))}
+      />
+    </div>
+  )
+}
+
 /**
- * The single Import dialog (ticket #110): choose a CSV, preview the dry run,
- * and stop. Only file-level problems are rejected locally; the invalid rows
- * shown are the API's classification.
+ * The single Import dialog: choose a CSV → preview the dry run → apply → result.
+ * Only file-level problems are rejected locally; the invalid rows shown are the
+ * API's classification. Applying sends every previewed row, so the server's
+ * reclassification is what actually writes and what the result reports.
  *
- * The primary action is deliberately the seam for ticket #111, which wires the
- * apply request, its result summary, and list invalidation. Until then nothing
- * is written and no success is claimed.
+ * The apply action itself lives in `TasksTable` and arrives through `onImport`,
+ * which returns the endpoint's result for this dialog to display.
  */
 export function TasksImportDialog({
   open,
@@ -104,17 +134,18 @@ export function TasksImportDialog({
 }: {
   open: boolean
   onClose: () => void
-  /** #111 seam: receives the previewed rows to apply. Unset in #110. */
-  onImport?: (preview: TasksImportPreview) => void
+  /** Applies the previewed rows and resolves with the endpoint's result. */
+  onImport?: (
+    preview: TasksImportPreview
+  ) => Promise<TaskImportApplyResponse | undefined>
 }) {
   const { t } = useTranslation()
-  const { state, preview, reset } = useTasksImport()
+  const { state, preview } = useTasksImport()
   const inputRef = useRef<HTMLInputElement>(null)
+  const [applyState, setApplyState] = useState<ApplyState>({ status: "idle" })
 
-  // Start each open from a clean slate: closing discards the parsed file.
-  useEffect(() => {
-    if (!open) reset()
-  }, [open, reset])
+  const applying = applyState.status === "applying"
+  const result = applyState.status === "result" ? applyState.result : undefined
 
   const chooseFile = () => inputRef.current?.click()
 
@@ -123,6 +154,23 @@ export function TasksImportDialog({
     // Clearing lets the same file be chosen again and fires `change`.
     event.target.value = ""
     if (file) void preview(file)
+  }
+
+  const handleApply = async () => {
+    if (state.status !== "ready" || applying || !onImport) return
+    setApplyState({ status: "applying" })
+    try {
+      const applied = await onImport({
+        rows: state.rows,
+        summary: state.summary,
+      })
+      setApplyState(
+        applied ? { status: "result", result: applied } : { status: "idle" }
+      )
+    } catch {
+      // A request-level failure is already notified; keep the preview usable.
+      setApplyState({ status: "idle" })
+    }
   }
 
   const validCount =
@@ -150,7 +198,9 @@ export function TasksImportDialog({
           onChange={handleFileChange}
         />
 
-        {state.status === "idle" ? (
+        {result ? <ImportResult result={result} /> : null}
+
+        {!result && state.status === "idle" ? (
           <div>
             <Button type="button" variant="outline" onClick={chooseFile}>
               {t("tasks.import.chooseFile")}
@@ -158,7 +208,7 @@ export function TasksImportDialog({
           </div>
         ) : null}
 
-        {state.status === "loading" ? (
+        {!result && state.status === "loading" ? (
           <p className="text-sm text-muted-foreground" role="status">
             {state.phase === "reading"
               ? t("tasks.import.reading")
@@ -166,7 +216,7 @@ export function TasksImportDialog({
           </p>
         ) : null}
 
-        {state.status === "error" ? (
+        {!result && state.status === "error" ? (
           <div className="flex flex-col gap-3">
             <p role="alert" className="text-sm text-destructive">
               {t(state.error.messageKey, state.error.values)}
@@ -179,7 +229,7 @@ export function TasksImportDialog({
           </div>
         ) : null}
 
-        {state.status === "ready" ? (
+        {!result && state.status === "ready" ? (
           <div className="flex flex-col gap-4">
             <p className="text-sm text-muted-foreground">{state.fileName}</p>
             <div className="grid grid-cols-3 gap-2 rounded-md border p-3 text-center text-sm">
@@ -200,25 +250,44 @@ export function TasksImportDialog({
               </p>
             </div>
             <InvalidRows plan={state.plan} />
+            {applying ? (
+              <p className="text-sm text-muted-foreground" role="status">
+                {t("tasks.import.applying")}
+              </p>
+            ) : null}
           </div>
         ) : null}
 
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={onClose}>
-            {t("common.cancel")}
-          </Button>
-          {state.status === "ready" ? (
-            <Button
-              type="button"
-              disabled={validCount === 0}
-              // #111 seam: replace this with the apply mutation; #110 previews only.
-              onClick={() =>
-                onImport?.({ rows: state.rows, summary: state.summary })
-              }
-            >
-              {t("tasks.import.primary", { count: validCount })}
+          {result ? (
+            <Button type="button" onClick={onClose}>
+              {t("common.done")}
             </Button>
-          ) : null}
+          ) : (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={applying}
+                onClick={onClose}
+              >
+                {t("common.cancel")}
+              </Button>
+              {state.status === "ready" ? (
+                <Button
+                  type="button"
+                  disabled={applying || validCount === 0}
+                  onClick={() => {
+                    void handleApply()
+                  }}
+                >
+                  {applying
+                    ? t("tasks.import.applying")
+                    : t("tasks.import.primary", { count: validCount })}
+                </Button>
+              ) : null}
+            </>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

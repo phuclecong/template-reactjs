@@ -1,16 +1,24 @@
 import { useCallback, useState } from "react"
 import { useTranslation } from "react-i18next"
-import { useCustomMutation, type HttpError } from "@refinedev/core"
+import {
+  useCustomMutation,
+  useInvalidate,
+  type HttpError,
+} from "@refinedev/core"
 import type {
+  TaskImportApplyResponse,
   TaskImportPlanEntry,
   TaskImportPreviewResponse,
   TaskImportRequest,
+  TaskImportResultEntry,
   TaskImportRow,
 } from "@workspace/api/schemas"
 
+import { track } from "@/observability"
 import {
   TASK_IMPORT_MAX_BYTES,
   parseTaskImportCsv,
+  translateTaskImportReason,
   type TaskImportFileError,
 } from "@/pages/tasks/utils/import"
 import { apiUrl } from "@/utils/api-url"
@@ -37,19 +45,25 @@ export type TasksImportState =
  * **Why a custom hook?** No Refine hook covers parse → preview → upsert, and
  * `useImport` cannot update existing Tasks or preview a file (ADR-0021). This
  * hook composes the existing primitives instead of replacing them: Papa Parse
- * parses, and `useCustomMutation` issues the dry run through the data provider
- * while its `errorNotification` reports a request-level failure. The apply
- * request, its `task.imported` event, and list invalidation belong to #111.
+ * parses, `useCustomMutation` issues the dry run and the apply through the data
+ * provider, `useInvalidate` refreshes the list, and `track` records the
+ * Business event.
  *
  * File-level problems are the only ones rejected here. Everything row-shaped
- * is the API's dry run to classify, so the preview cannot disagree with the
- * write.
+ * is the API's dry run to classify, and the apply sends every previewed row
+ * again so the server's reclassification is the single source of truth.
  */
 export function useTasksImport() {
   const { t } = useTranslation()
   const [state, setState] = useState<TasksImportState>({ status: "idle" })
+  const invalidate = useInvalidate()
   const { mutateAsync } = useCustomMutation<
     TaskImportPreviewResponse,
+    HttpError,
+    TaskImportRequest
+  >({})
+  const { mutateAsync: applyMutation } = useCustomMutation<
+    TaskImportApplyResponse,
     HttpError,
     TaskImportRequest
   >({})
@@ -121,5 +135,85 @@ export function useTasksImport() {
     [mutateAsync, t]
   )
 
-  return { state, preview, reset }
+  /** One line per Row failure, matching the Bulk-action lifecycle's shape. */
+  const failuresDescription = useCallback(
+    (results: TaskImportResultEntry[]) =>
+      results
+        .filter((result) => result.status === "failed")
+        .map((result) =>
+          t("tasks.import.failureRow", {
+            line: result.line,
+            reason:
+              translateTaskImportReason(t, result.reason) ??
+              result.reason ??
+              "",
+          })
+        )
+        .join("; "),
+    [t]
+  )
+
+  /**
+   * Applies every previewed row with `dryRun: false`. The notification, the
+   * `task.imported` Business event, and the list invalidation all run only
+   * once the endpoint has accepted the write, so a request-level failure
+   * leaves the list and analytics untouched.
+   */
+  const apply = useCallback(
+    async (
+      rows: TaskImportRow[]
+    ): Promise<TaskImportApplyResponse | undefined> => {
+      try {
+        const response = await applyMutation({
+          url: `${apiUrl}/tasks/import`,
+          method: "post",
+          values: { dryRun: false, rows },
+          successNotification: (data) => {
+            const result = data?.data
+            const summary = result?.summary ?? {
+              created: 0,
+              updated: 0,
+              failed: 0,
+            }
+            if (summary.failed > 0) {
+              return {
+                message: t("tasks.import.appliedWithFailures", summary),
+                description: failuresDescription(result?.results ?? []),
+                type: "error" as const,
+              }
+            }
+            return {
+              message: t("tasks.import.applied", {
+                created: summary.created,
+                updated: summary.updated,
+              }),
+              type: "success" as const,
+            }
+          },
+          errorNotification: (error) => ({
+            message: t("tasks.import.applyFailed"),
+            description: describeError(error),
+            type: "error" as const,
+          }),
+        })
+
+        const summary = response.data.summary
+        track("task.imported", {
+          created: summary.created,
+          updated: summary.updated,
+          failed: summary.failed,
+        })
+        // The endpoint publishes Live events for the created and updated ids;
+        // this invalidation refreshes the table that issued the import.
+        void invalidate({ resource: "tasks", invalidates: ["list"] })
+        return response.data
+      } catch {
+        // `errorNotification` reports the failure; there is no result to show.
+        return undefined
+      }
+    },
+    [applyMutation, failuresDescription, invalidate, t]
+  )
+
+  return { state, preview, apply, reset }
 }

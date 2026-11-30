@@ -21,6 +21,48 @@ export type TaskImportColumn = (typeof TASK_IMPORT_COLUMNS)[number]
 export const TASK_IMPORT_MAX_ROWS = 5000
 export const TASK_IMPORT_MAX_BYTES = 5 * 1024 * 1024
 
+/**
+ * The endpoint's Row-failure vocabulary, mapped to translation keys so a new
+ * reason is a type error rather than an untranslated string in the UI. The
+ * preview and the apply result share these keys.
+ */
+export const TASK_IMPORT_REASON_KEYS = {
+  duplicate_id: "tasks.import.reasons.duplicate_id",
+  not_found: "tasks.import.reasons.not_found",
+  invalid_title: "tasks.import.reasons.invalid_title",
+  invalid_status: "tasks.import.reasons.invalid_status",
+  invalid_priority: "tasks.import.reasons.invalid_priority",
+  unknown_assignee: "tasks.import.reasons.unknown_assignee",
+  invalid_due_date: "tasks.import.reasons.invalid_due_date",
+} as const
+
+export type TaskImportReason = keyof typeof TASK_IMPORT_REASON_KEYS
+
+/** The literal translation keys, so `t` can type-check the lookup. */
+export type TaskImportReasonKey =
+  (typeof TASK_IMPORT_REASON_KEYS)[TaskImportReason]
+
+export function taskImportReasonKey(
+  reason: string | undefined
+): TaskImportReasonKey | undefined {
+  if (!reason) return undefined
+  if (!(reason in TASK_IMPORT_REASON_KEYS)) return undefined
+  return TASK_IMPORT_REASON_KEYS[reason as TaskImportReason]
+}
+
+/**
+ * Translates a Row-failure reason with the preview's vocabulary, printing an
+ * unknown reason raw rather than hiding it.
+ */
+export function translateTaskImportReason(
+  t: (key: TaskImportReasonKey) => string,
+  reason: string | undefined
+): string | undefined {
+  if (!reason) return undefined
+  const key = taskImportReasonKey(reason)
+  return key ? t(key) : reason
+}
+
 export type TaskImportFileErrorKey =
   | "tasks.import.fileErrors.empty"
   | "tasks.import.fileErrors.parse"
