@@ -1,5 +1,9 @@
 import type { AuthActionResponse, AuthProvider } from "@refinedev/core"
-import { login, register } from "@/utils/auth-client"
+import {
+  forgotPassword as forgotPasswordRequest,
+  login,
+  register,
+} from "@/utils/auth-client"
 import type { PublicUser, RoleSummary } from "@workspace/api/service"
 
 /**
@@ -165,6 +169,24 @@ export const authProvider: AuthProvider = {
       }
     }
     return toAuthResult(result, "Please fill in name, email and password.")
+  },
+
+  async forgotPassword(params: { email?: string }) {
+    const result = await forgotPasswordRequest(params.email ?? "")
+    // A 202 means the request was accepted for any well-formed address. It
+    // never reveals whether an account exists and never starts a session.
+    if (result.status === 202) return { success: true }
+    const message =
+      (result.body as { message?: unknown } | null)?.message ??
+      "Could not send the reset link."
+    return {
+      success: false,
+      error: new Error(
+        typeof message === "string"
+          ? message
+          : "Could not send the reset link."
+      ),
+    }
   },
 
   async logout() {

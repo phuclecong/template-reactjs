@@ -3,6 +3,7 @@ import { persist } from "@msw/data/extensions/persist"
 
 import { ADMIN_ROLE_ID, MEMBER_ROLE_ID } from "./policy"
 import {
+  resetTokenRecordSchema,
   roleRecordSchema,
   taskRecordSchema,
   userRecordSchema,
@@ -32,10 +33,21 @@ export const roles = new Collection({
   extensions: [persist()],
 })
 
+/**
+ * Pending and consumed Reset tokens (ADR-0024). Persisted so a link opened in
+ * another tab still resolves, and cleared by `resetDb()` so test cases do not
+ * leak into one another.
+ */
+export const resetTokens = new Collection({
+  schema: resetTokenRecordSchema,
+  extensions: [persist()],
+})
+
 // A record as stored by @msw/data: the schema shape plus internal symbol keys.
 export type UserEntity = Awaited<ReturnType<typeof users.create>>
 export type TaskEntity = Awaited<ReturnType<typeof tasks.create>>
 export type RoleEntity = Awaited<ReturnType<typeof roles.create>>
+export type ResetTokenEntity = Awaited<ReturnType<typeof resetTokens.create>>
 
 function nowIso(): string {
   return new Date().toISOString()
@@ -196,6 +208,7 @@ export async function seedDb(): Promise<void> {
 /** Clears and re-seeds the store. Safe to call repeatedly. */
 export async function resetDb(): Promise<void> {
   users.clear()
+  resetTokens.clear()
   tasks.clear()
   roles.clear()
   await seedDb()

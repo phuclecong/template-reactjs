@@ -43,7 +43,21 @@ export const vi: Translation = {
     submit: "Đăng nhập",
     noAccount: "Chưa có tài khoản?",
     register: "Đăng ký",
+    forgotPassword: "Quên mật khẩu?",
     failed: "Đăng nhập thất bại.",
+  },
+  forgotPassword: {
+    title: "Quên mật khẩu?",
+    description:
+      "Nhập địa chỉ email của bạn và chúng tôi sẽ gửi liên kết để đặt lại mật khẩu.",
+    email: "Email",
+    submit: "Gửi liên kết đặt lại",
+    backToSignIn: "Quay lại đăng nhập",
+    failed: "Không thể gửi liên kết đặt lại. Vui lòng thử lại.",
+    confirmation: {
+      title: "Kiểm tra hộp thư",
+      body: "Nếu tồn tại tài khoản với địa chỉ email đó, bạn sẽ sớm nhận được liên kết đặt lại mật khẩu.",
+    },
   },
   register: {
     title: "Đăng ký",

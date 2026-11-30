@@ -8,7 +8,14 @@ import {
   it,
 } from "vitest"
 import { setupServer } from "msw/node"
-import { handlers, resetDb, roles, tasks, users } from "../src/index"
+import {
+  handlers,
+  resetDb,
+  resetTokens,
+  roles,
+  tasks,
+  users,
+} from "../src/index"
 import {
   subscribeToTaskLiveEvents,
   type TaskLiveEvent,
@@ -156,6 +163,68 @@ describe("auth", () => {
       token: accessToken,
     })
     expect(res.status).toBe(204)
+  })
+})
+
+describe("password reset request", () => {
+  async function requestReset(email: string): Promise<Response> {
+    return api("/api/auth/forgot-password", {
+      method: "POST",
+      body: { email },
+    })
+  }
+
+  it("accepts a known, unknown, and removed address with the same bare 202", async () => {
+    const { accessToken } = await login("admin@example.com", "adminpass")
+    const removed = await api("/api/users/usr_member", {
+      method: "DELETE",
+      token: accessToken,
+    })
+    expect(removed.status).toBe(204)
+
+    for (const email of [
+      "admin@example.com",
+      "nobody@example.com",
+      "member@example.com",
+    ]) {
+      const res = await requestReset(email)
+      expect(res.status).toBe(202)
+      expect(await res.text()).toBe("")
+    }
+  })
+
+  it("rejects a malformed address with 400 validation_error", async () => {
+    const res = await requestReset("not-an-email")
+    expect(res.status).toBe(400)
+    await expect(res.json()).resolves.toMatchObject({ code: "validation_error" })
+  })
+
+  it("persists one pending token per identity and keeps no User for unknown addresses", async () => {
+    await requestReset("member@example.com")
+    await requestReset("member@example.com")
+    await requestReset("nobody@example.com")
+
+    const known = resetTokens
+      .all()
+      .filter((entry) => entry.email === "member@example.com")
+    expect(known).toHaveLength(1)
+    expect(known[0]?.userId).toBe("usr_member")
+    expect(known[0]?.token).toBeTruthy()
+
+    const unknown = resetTokens
+      .all()
+      .filter((entry) => entry.email === "nobody@example.com")
+    expect(unknown).toHaveLength(1)
+    expect(unknown[0]?.userId).toBeNull()
+  })
+
+  it("clears pending tokens when the database resets", async () => {
+    await requestReset("member@example.com")
+    expect(resetTokens.all().length).toBeGreaterThan(0)
+
+    await resetDb()
+
+    expect(resetTokens.all()).toHaveLength(0)
   })
 })
 

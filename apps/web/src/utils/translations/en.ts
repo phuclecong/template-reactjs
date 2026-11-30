@@ -44,7 +44,21 @@ export const en = {
     submit: "Sign in",
     noAccount: "No account?",
     register: "Register",
+    forgotPassword: "Forgot password?",
     failed: "Sign in failed.",
+  },
+  forgotPassword: {
+    title: "Forgot password?",
+    description:
+      "Enter your email address and we'll send you a link to reset your password.",
+    email: "Email",
+    submit: "Send reset link",
+    backToSignIn: "Back to sign in",
+    failed: "Could not send the reset link. Please try again.",
+    confirmation: {
+      title: "Check your inbox",
+      body: "If an account exists for that email address, you'll receive a password reset link shortly.",
+    },
   },
   register: {
     title: "Register",
