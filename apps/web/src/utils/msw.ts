@@ -2,6 +2,7 @@ import { setupWorker } from "msw/browser"
 import { dataHandlers } from "@workspace/api/data-handlers"
 import { createLiveHandlers } from "@workspace/api/live-handlers"
 import {
+  ensureSeedPages,
   ensureSeedRoles,
   ensureSeedUsers,
   seedDb,
@@ -34,6 +35,7 @@ async function seedOnce(): Promise<void> {
   // missing, so a newer seed reaches an already-persisted store.
   await ensureSeedUsers()
   await ensureSeedRoles()
+  await ensureSeedPages()
 }
 
 export async function startMockWorker(): Promise<void> {

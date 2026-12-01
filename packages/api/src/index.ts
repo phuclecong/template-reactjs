@@ -1,8 +1,11 @@
 export { handlers, specHandlers } from "./handlers"
 export { dataHandlers } from "./data-handlers"
 export {
+  ensureSeedPages,
   ensureSeedRoles,
   ensureSeedUsers,
+  pageSeeds,
+  pages,
   resetDb,
   resetTokens,
   roleSeeds,
@@ -36,9 +39,25 @@ export type {
   TaskStatus,
   UserEntity,
   UserRecord,
+  PageEntity,
 } from "./collections"
 export type { TokenClaims } from "./auth"
-export { PAGE_IDS } from "./page-access"
-export type { PageId } from "./page-access"
+export {
+  effectivePageAccess,
+  isPageAdmin,
+  PAGE_IDS,
+  resolveHomePageId,
+} from "./page-access"
+export type {
+  EffectivePageAccess,
+  PageAccessActor,
+  PageAccessMode,
+  PageId,
+  PagePermissionLevel,
+  PagePermissionRef,
+  PageRecordShape,
+  PageSubjectRef,
+  PageSubjectType,
+} from "./page-access"
 /** Generated contract types (ADR-0001); consumers must not redeclare shapes. */
 export type { components, operations, paths } from "./generated/api"

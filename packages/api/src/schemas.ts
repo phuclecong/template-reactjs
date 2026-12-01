@@ -126,6 +126,35 @@ export const dueDateWriteSchema = z
 /** An ISO 8601 date-time instant with an explicit offset (or `Z`). */
 export const dateTimeSchema = z.string().datetime({ offset: true })
 
+/** Page access settings (ADR-0027): the persisted shape of one Page record. */
+export const pageAccessModeSchema = z.enum(["public", "private"])
+export const pageSubjectTypeSchema = z.enum(["user", "role"])
+export const pagePermissionLevelSchema = z.enum(["view", "edit"])
+export const pageSubjectSchema = z.object({
+  type: pageSubjectTypeSchema,
+  id: z.string(),
+})
+export const pagePermissionSchema = z.object({
+  type: pageSubjectTypeSchema,
+  id: z.string(),
+  level: pagePermissionLevelSchema,
+})
+export const pageRecordSchema = z.object({
+  id: z.string(),
+  accessMode: pageAccessModeSchema,
+  admins: z.array(pageSubjectSchema),
+  permissions: z.array(pagePermissionSchema),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  createdBy: z.string().nullable().optional(),
+  updatedBy: z.string().nullable().optional(),
+})
+
+export type PageAccessMode = z.infer<typeof pageAccessModeSchema>
+export type PageSubjectRecord = z.infer<typeof pageSubjectSchema>
+export type PagePermissionRecord = z.infer<typeof pagePermissionSchema>
+export type PageRecord = z.infer<typeof pageRecordSchema>
+
 export const taskRecordSchema = z.object({
   id: z.string(),
   title: z.string(),

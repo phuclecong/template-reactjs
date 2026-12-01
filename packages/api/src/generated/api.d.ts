@@ -469,6 +469,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/pages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List all Pages with the caller's effective access
+         * @description Returns the five governed Pages in navigation order. Every authenticated caller receives each Page's identity and its own effective access; full access settings are included only for Pages the caller administers (an Administrator, or one of that Page's Page admins), and are null otherwise.
+         */
+        get: operations["listPages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/pages/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get one Page's full access settings
+         * @description Returns a single Page's full settings to an Administrator or that Page's Page admin. An unknown Page id is 404.
+         */
+        get: operations["getPage"];
+        /**
+         * Replace a Page's access settings (administrator only)
+         * @description Atomically replaces a Page's access mode, Page admins, and Page permissions, returning the same projection as GET. Last write wins. The replacement is validated before any write: a failed request leaves the previous settings untouched. In this slice only an Administrator may replace settings; delegation to Page admins lands later.
+         */
+        put: operations["replacePageSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/password": {
         parameters: {
             query?: never;
@@ -552,7 +596,7 @@ export interface components {
         RoleBulkFailure: {
             id: string;
             /** @enum {string} */
-            reason: "not_found" | "system_role" | "referenced" | "validation";
+            reason: "not_found" | "system_role" | "referenced" | "validation" | "page_admin";
         };
         DashboardTotals: {
             total: number;
@@ -618,7 +662,7 @@ export interface components {
              */
             detail: string;
             /**
-             * @description Stable machine-readable code. One of validation_error, invalid_request, empty_roles, duplicate_roles, unknown_role, inactive_role, last_administrator, invalid_token, invalid_google_token, email_taken, invalid_credentials, unauthorized, forbidden, not_found, conflict, too_many_requests, internal_error. Google sign-in distinguishes invalid_google_token (401) from email_taken (409, a password-owned email that is never auto-linked).
+             * @description Stable machine-readable code. One of validation_error, invalid_request, empty_roles, duplicate_roles, unknown_role, inactive_role, last_administrator, invalid_token, invalid_google_token, email_taken, invalid_credentials, unauthorized, forbidden, not_found, conflict, too_many_requests, invalid_page_settings, last_page_admin, internal_error. Google sign-in distinguishes invalid_google_token (401) from email_taken (409, a password-owned email that is never auto-linked).
              * @example not_found
              */
             code?: string;
@@ -844,6 +888,74 @@ export interface components {
             created: number;
             updated: number;
             failed: number;
+        };
+        /** @enum {string} */
+        PageId: "dashboard" | "tasks" | "users" | "roles" | "settings";
+        /** @enum {string} */
+        PageAccessMode: "public" | "private";
+        /** @enum {string} */
+        PagePermissionLevel: "view" | "edit";
+        /** @enum {string} */
+        PageSubjectType: "user" | "role";
+        PageAccess: {
+            view: boolean;
+            edit: boolean;
+            administer: boolean;
+        };
+        PageSubject: {
+            type: components["schemas"]["PageSubjectType"];
+            id: string;
+            /** @description User name, or Role title. */
+            name: string;
+            /** @description Present for Role subjects so an inactive entry can be shown. */
+            status?: components["schemas"]["RoleStatus"];
+        };
+        PagePermission: components["schemas"]["PageSubject"] & {
+            level: components["schemas"]["PagePermissionLevel"];
+        };
+        PageSubjectOption: {
+            type: components["schemas"]["PageSubjectType"];
+            id: string;
+            name: string;
+            status?: components["schemas"]["RoleStatus"];
+        };
+        PageSubjectOptions: {
+            users: components["schemas"]["PageSubjectOption"][];
+            roles: components["schemas"]["PageSubjectOption"][];
+        };
+        Page: {
+            id: components["schemas"]["PageId"];
+            accessMode: components["schemas"]["PageAccessMode"];
+            admins: components["schemas"]["PageSubject"][];
+            permissions: components["schemas"]["PagePermission"][];
+            /** @description Selectable subjects: all active Roles and all Users except Administrators, excluding the Administrator System Role. The dialog may also show existing entries that are no longer in these options. */
+            subjectOptions: components["schemas"]["PageSubjectOptions"];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            createdBy: string | null;
+            updatedBy: string | null;
+        };
+        PageSummary: {
+            id: components["schemas"]["PageId"];
+            access: components["schemas"]["PageAccess"];
+            /** @description Full settings only for a Page the caller administers (Administrator or one of that Page's Page admins); otherwise null. */
+            settings?: components["schemas"]["Page"] | null;
+        };
+        PageSettingsRequest: {
+            accessMode: components["schemas"]["PageAccessMode"];
+            admins: components["schemas"]["PageSubjectRef"][];
+            permissions: components["schemas"]["PagePermissionRef"][];
+        };
+        PageSubjectRef: {
+            type: components["schemas"]["PageSubjectType"];
+            id: string;
+        };
+        PagePermissionRef: {
+            type: components["schemas"]["PageSubjectType"];
+            id: string;
+            level: components["schemas"]["PagePermissionLevel"];
         };
         PasswordUpdateRequest: {
             /** Format: password */
@@ -1737,6 +1849,91 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+        };
+    };
+    listPages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List of Pages with the caller's effective access. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageSummary"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    getPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["PageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Page's full access settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    replacePageSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["PageId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PageSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description The replaced Page settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            /** @description The settings are invalid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     updatePassword: {

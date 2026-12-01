@@ -10,9 +10,11 @@ import {
 } from "vitest"
 import { setupServer } from "msw/node"
 import {
+  ensureSeedPages,
   ensureSeedUsers,
   handlers,
   latestPendingResetToken,
+  pages,
   resetDb,
   roles,
   tasks,
@@ -3621,7 +3623,7 @@ describe("task import", () => {
     })
   })
 
-  it("requires authentication (401) and forbids members (403)", async () => {
+  it("requires authentication (401) and now allows members (200) under Tasks edit", async () => {
     const anonymous = await api("/api/tasks/import", {
       method: "POST",
       body: { dryRun: true, rows: [] },
@@ -3632,9 +3634,11 @@ describe("task import", () => {
     const member = await api("/api/tasks/import", {
       method: "POST",
       token: accessToken,
-      body: { dryRun: true, rows: [{ line: 2, title: "Not allowed" }] },
+      body: { dryRun: true, rows: [{ line: 2, title: "Now allowed" }] },
     })
-    expect(member.status).toBe(403)
+    expect(member.status).toBe(200)
+    const plan = (await member.json()) as { plan: Array<{ line: number; action: string }> }
+    expect(plan.plan).toEqual([{ line: 2, action: "create" }])
   })
 
   it("rejects an import over 5,000 rows or 5 MB with 400", async () => {
@@ -3867,5 +3871,410 @@ describe("current user profile", () => {
     }
     expect(body.user.name).toBe("Renamed Member")
     expect(JSON.stringify(body)).not.toContain("memberpass")
+  })
+})
+
+interface PageSubjectShape {
+  type: string
+  id: string
+  name: string
+  status?: string
+}
+
+interface PageSummaryShape {
+  id: string
+  access: { view: boolean; edit: boolean; administer: boolean }
+  settings: null | {
+    id: string
+    accessMode: string
+    admins: PageSubjectShape[]
+    permissions: Array<PageSubjectShape & { level: string }>
+  }
+}
+
+const SEEDED_ADMIN = [{ type: "role", id: "rol_admin" }]
+
+describe("pages", () => {
+  it("seeds all five pages idempotently with the specified access matrix", async () => {
+    expect(pages.all()).toHaveLength(5)
+    const byId = new Map(pages.all().map((page) => [page.id, page]))
+    expect(byId.get("dashboard")).toMatchObject({
+      accessMode: "public",
+      admins: SEEDED_ADMIN,
+      permissions: [],
+    })
+    expect(byId.get("tasks")).toMatchObject({
+      accessMode: "public",
+      admins: SEEDED_ADMIN,
+      permissions: [],
+    })
+    expect(byId.get("settings")).toMatchObject({
+      accessMode: "public",
+      admins: SEEDED_ADMIN,
+      permissions: [],
+    })
+    expect(byId.get("users")).toMatchObject({
+      accessMode: "private",
+      admins: SEEDED_ADMIN,
+      permissions: [{ type: "role", id: "rol_member", level: "view" }],
+    })
+    expect(byId.get("roles")).toMatchObject({
+      accessMode: "private",
+      admins: SEEDED_ADMIN,
+      permissions: [{ type: "role", id: "rol_member", level: "view" }],
+    })
+
+    // Idempotent: a second run adds nothing and never overwrites.
+    await ensureSeedPages()
+    expect(pages.all()).toHaveLength(5)
+  })
+
+  it("lists pages with effective access and administered settings only", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+    const adminRes = await api("/api/pages", { token: admin.accessToken })
+    expect(adminRes.status).toBe(200)
+    const adminList = (await adminRes.json()) as PageSummaryShape[]
+    expect(adminList.map((page) => page.id)).toEqual([
+      "dashboard",
+      "tasks",
+      "users",
+      "roles",
+      "settings",
+    ])
+    for (const page of adminList) {
+      expect(page.access).toEqual({ view: true, edit: true, administer: true })
+      expect(page.settings).not.toBeNull()
+    }
+    expect(adminList.find((page) => page.id === "tasks")?.settings?.admins).toEqual(
+      [{ type: "role", id: "rol_admin", name: "Administrator", status: "active" }]
+    )
+    expect(
+      adminList.find((page) => page.id === "users")?.settings?.permissions
+    ).toContainEqual({
+      type: "role",
+      id: "rol_member",
+      name: "Member",
+      status: "active",
+      level: "view",
+    })
+
+    const member = await login("member@example.com", "memberpass")
+    const memberRes = await api("/api/pages", { token: member.accessToken })
+    expect(memberRes.status).toBe(200)
+    const memberList = (await memberRes.json()) as PageSummaryShape[]
+    expect(memberList.find((page) => page.id === "tasks")?.access).toEqual({
+      view: true,
+      edit: true,
+      administer: false,
+    })
+    expect(memberList.find((page) => page.id === "users")?.access).toEqual({
+      view: true,
+      edit: false,
+      administer: false,
+    })
+    expect(memberList.find((page) => page.id === "roles")?.access).toEqual({
+      view: true,
+      edit: false,
+      administer: false,
+    })
+    expect(memberList.find((page) => page.id === "settings")?.access).toEqual({
+      view: true,
+      edit: true,
+      administer: false,
+    })
+    for (const page of memberList) {
+      expect(page.settings).toBeNull()
+    }
+  })
+
+  it("requires authentication for the page list", async () => {
+    expect((await api("/api/pages")).status).toBe(401)
+  })
+
+  it("returns one page's settings to an administrator but not a member", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+    const adminRes = await api("/api/pages/tasks", { token: admin.accessToken })
+    expect(adminRes.status).toBe(200)
+    const page = (await adminRes.json()) as {
+      id: string
+      accessMode: string
+      subjectOptions: { roles: Array<{ id: string }> }
+    }
+    expect(page).toMatchObject({ id: "tasks", accessMode: "public" })
+    // The Administrator System Role is never a selectable subject.
+    expect(page.subjectOptions.roles).not.toContainEqual(
+      expect.objectContaining({ id: "rol_admin" })
+    )
+
+    const member = await login("member@example.com", "memberpass")
+    expect(
+      (await api("/api/pages/tasks", { token: member.accessToken })).status
+    ).toBe(403)
+    expect(
+      (await api("/api/pages/unknown", { token: admin.accessToken })).status
+    ).toBe(404)
+    expect((await api("/api/pages/tasks")).status).toBe(401)
+  })
+
+  it("replaces settings as an administrator and returns the projection", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+    const member = await login("member@example.com", "memberpass")
+    const body = {
+      accessMode: "private",
+      admins: SEEDED_ADMIN,
+      permissions: [{ type: "role", id: "rol_member", level: "view" }],
+    }
+
+    expect(
+      (await api("/api/pages/tasks", { method: "PUT", token: member.accessToken, body }))
+        .status
+    ).toBe(403)
+    expect(
+      (await api("/api/pages/tasks", { method: "PUT", body })).status
+    ).toBe(401)
+    expect(
+      (await api("/api/pages/unknown", { method: "PUT", token: admin.accessToken, body }))
+        .status
+    ).toBe(404)
+
+    const res = await api("/api/pages/tasks", {
+      method: "PUT",
+      token: admin.accessToken,
+      body,
+    })
+    expect(res.status).toBe(200)
+    const updated = (await res.json()) as {
+      id: string
+      accessMode: string
+      permissions: Array<{ type: string; id: string; level: string }>
+    }
+    expect(updated).toMatchObject({ id: "tasks", accessMode: "private" })
+    expect(updated.permissions).toContainEqual(
+      expect.objectContaining({ type: "role", id: "rol_member", level: "view" })
+    )
+    expect(
+      pages.findFirst((query) => query.where({ id: "tasks" }))?.accessMode
+    ).toBe("private")
+  })
+
+  it("validates replacements and leaves the stored record untouched on failure", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+    const cases: Array<[unknown, number, string]> = [
+      [
+        { accessMode: "private", admins: [], permissions: [] },
+        409,
+        "last_page_admin",
+      ],
+      [
+        {
+          accessMode: "private",
+          admins: SEEDED_ADMIN,
+          permissions: [{ type: "user", id: "nope", level: "view" }],
+        },
+        422,
+        "invalid_page_settings",
+      ],
+      [
+        {
+          accessMode: "private",
+          admins: [
+            { type: "role", id: "rol_member" },
+            { type: "role", id: "rol_member" },
+          ],
+          permissions: [],
+        },
+        422,
+        "invalid_page_settings",
+      ],
+      [
+        {
+          accessMode: "private",
+          admins: [{ type: "role", id: "rol_member" }],
+          permissions: [{ type: "role", id: "rol_member", level: "view" }],
+        },
+        422,
+        "invalid_page_settings",
+      ],
+      [
+        { accessMode: "private", admins: [{ type: "role", id: "rol_writer" }], permissions: [] },
+        422,
+        "invalid_page_settings",
+      ],
+      [
+        {
+          accessMode: "private",
+          admins: SEEDED_ADMIN,
+          permissions: [{ type: "role", id: "rol_admin", level: "view" }],
+        },
+        422,
+        "invalid_page_settings",
+      ],
+      [
+        {
+          accessMode: "private",
+          admins: [{ type: "user", id: "usr_admin" }],
+          permissions: [],
+        },
+        422,
+        "invalid_page_settings",
+      ],
+      [
+        { accessMode: "secret", admins: SEEDED_ADMIN, permissions: [] },
+        422,
+        "invalid_page_settings",
+      ],
+      [
+        {
+          accessMode: "private",
+          admins: SEEDED_ADMIN,
+          permissions: [{ type: "role", id: "rol_member", level: "admin" }],
+        },
+        422,
+        "invalid_page_settings",
+      ],
+    ]
+
+    for (const [body, status, code] of cases) {
+      const res = await api("/api/pages/tasks", {
+        method: "PUT",
+        token: admin.accessToken,
+        body,
+      })
+      expect(res.status).toBe(status)
+      expect(((await res.json()) as { code: string }).code).toBe(code)
+      expect(
+        pages.findFirst((query) => query.where({ id: "tasks" }))
+      ).toMatchObject({ accessMode: "public", permissions: [] })
+    }
+  })
+
+  it("lets a Page admin read settings but not replace them", async () => {
+    const member = await login("member@example.com", "memberpass")
+    const tasksPage = pages.findFirst((query) => query.where({ id: "tasks" }))
+    expect(tasksPage).toBeTruthy()
+    if (!tasksPage) throw new Error("tasks page seed missing")
+    await pages.update(tasksPage, {
+      data(draft) {
+        draft.admins = [
+          { type: "role", id: "rol_admin" },
+          { type: "user", id: "usr_member" },
+        ]
+      },
+      strict: true,
+    })
+
+    expect(
+      (await api("/api/pages/tasks", { token: member.accessToken })).status
+    ).toBe(200)
+    expect(
+      (
+        await api("/api/pages/tasks", {
+          method: "PUT",
+          token: member.accessToken,
+          body: {
+            accessMode: "private",
+            admins: SEEDED_ADMIN,
+            permissions: [],
+          },
+        })
+      ).status
+    ).toBe(403)
+  })
+})
+
+describe("tasks page access enforcement", () => {
+  async function setTasksAccess(adminToken: string, body: unknown) {
+    const res = await api("/api/pages/tasks", {
+      method: "PUT",
+      token: adminToken,
+      body,
+    })
+    expect(res.status).toBe(200)
+  }
+
+  it("requires Tasks view for reads and Tasks edit for writes", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+    const member = await login("member@example.com", "memberpass")
+
+    // Public by default: a member has edit and can create.
+    expect(
+      (await api("/api/tasks", { method: "POST", token: member.accessToken, body: { title: "Member create" } }))
+        .status
+    ).toBe(201)
+
+    await setTasksAccess(admin.accessToken, {
+      accessMode: "private",
+      admins: SEEDED_ADMIN,
+      permissions: [{ type: "role", id: "rol_member", level: "view" }],
+    })
+
+    expect((await api("/api/tasks", { token: member.accessToken })).status).toBe(200)
+    expect(
+      (await api("/api/tasks", { method: "POST", token: member.accessToken, body: { title: "Blocked" } }))
+        .status
+    ).toBe(403)
+    expect(
+      (await api("/api/tasks/tsk_001", { method: "PATCH", token: member.accessToken, body: { title: "Blocked" } }))
+        .status
+    ).toBe(403)
+    expect(
+      (await api("/api/tasks/tsk_001", { method: "DELETE", token: member.accessToken }))
+        .status
+    ).toBe(403)
+    expect(
+      (await api("/api/tasks/bulk", { method: "PATCH", token: member.accessToken, body: { ids: ["tsk_001"], status: "done" } }))
+        .status
+    ).toBe(403)
+    expect(
+      (await api("/api/tasks/import", { method: "POST", token: member.accessToken, body: { dryRun: true, rows: [{ line: 2, title: "Blocked" }] } }))
+        .status
+    ).toBe(403)
+
+    // Administrator bypass.
+    expect((await api("/api/tasks", { token: admin.accessToken })).status).toBe(200)
+    expect(
+      (await api("/api/tasks", { method: "POST", token: admin.accessToken, body: { title: "Admin create" } }))
+        .status
+    ).toBe(201)
+
+    // Unauthenticated callers get 401.
+    expect((await api("/api/tasks")).status).toBe(401)
+    expect(
+      (await api("/api/tasks", { method: "POST", body: { title: "Anon" } })).status
+    ).toBe(401)
+  })
+
+  it("denies a member with no Tasks permission", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+    const member = await login("member@example.com", "memberpass")
+
+    await setTasksAccess(admin.accessToken, {
+      accessMode: "private",
+      admins: SEEDED_ADMIN,
+      permissions: [],
+    })
+
+    expect((await api("/api/tasks", { token: member.accessToken })).status).toBe(403)
+    expect((await api("/api/tasks", { token: admin.accessToken })).status).toBe(200)
+  })
+
+  it("grants write access under a private Tasks edit permission", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+    const member = await login("member@example.com", "memberpass")
+
+    await setTasksAccess(admin.accessToken, {
+      accessMode: "private",
+      admins: SEEDED_ADMIN,
+      permissions: [{ type: "role", id: "rol_member", level: "edit" }],
+    })
+
+    expect(
+      (await api("/api/tasks/import", { method: "POST", token: member.accessToken, body: { dryRun: true, rows: [{ line: 2, title: "Import" }] } }))
+        .status
+    ).toBe(200)
+    expect(
+      (await api("/api/tasks", { method: "POST", token: member.accessToken, body: { title: "Member edit create" } }))
+        .status
+    ).toBe(201)
   })
 })

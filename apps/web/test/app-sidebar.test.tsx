@@ -3,11 +3,24 @@ import { render, within } from "@testing-library/react"
 import { I18nextProvider } from "react-i18next"
 import { MemoryRouter } from "react-router-dom"
 import { Refine, type DataProvider } from "@refinedev/core"
-import { beforeEach, describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import i18n from "@/utils/i18n"
 import { AppShell } from "@/components/app-shell"
 import type { ShellUser } from "@/providers/auth-provider"
+
+// The sidebar filters nav items by Page access; stub the query so every seeded
+// Page is viewable and the unit test does not need a `custom` data-provider.
+vi.mock("@/providers/page-access", () => ({
+  usePageAccess: () => ({
+    pages: [],
+    isLoading: false,
+    isAdministrator: false,
+    getAccess: () => ({ view: true, edit: true, administer: false }),
+    invalidatePageAccess: vi.fn(),
+    homePath: "/dashboard",
+  }),
+}))
 
 const USER: ShellUser = {
   name: "Ada Admin",

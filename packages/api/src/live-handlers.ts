@@ -5,6 +5,7 @@ import {
   subscribeToTaskLiveEvents,
   type TaskLiveEvent,
 } from "./live-events"
+import { pageAccessOf } from "./page-service"
 import { getUserByAccessToken } from "./service"
 
 /**
@@ -39,7 +40,15 @@ export function createLiveHandlers({
         const channel = url.searchParams.get("channel")
         const token = url.searchParams.get("access_token")
 
-        if (channel !== CHANNEL || !getUserByAccessToken(token)) {
+        const actor = getUserByAccessToken(token)
+        // The task live channel feeds both the Tasks table and the Dashboard
+        // summary, so either Page's view level opens it (ADR-0027).
+        const accessOf = actor ? pageAccessOf(actor) : null
+        const mayViewChannel =
+          accessOf !== null &&
+          (accessOf("tasks").view || accessOf("dashboard").view)
+
+        if (channel !== CHANNEL || !actor || !mayViewChannel) {
           client.error()
           return
         }

@@ -7,7 +7,7 @@ const USERS_ROUTE_MODULE = /\/src\/routes\/users\.tsx/
 const REGISTER_ROUTE_MODULE = /\/src\/routes\/register\.tsx/
 
 const SESSION = JSON.stringify({
-  token: "e2e-loading-token",
+  token: mockAccessToken("usr_admin", ["rol_admin"]),
   user: {
     id: "usr_admin",
     name: "John Doe Admin",
@@ -15,6 +15,15 @@ const SESSION = JSON.stringify({
     roles: [{ id: "rol_admin", title: "Administrator", status: "active" }],
   },
 })
+
+/** A mock bearer token the seeded API accepts, matching the session's admin. */
+function mockAccessToken(sub: string, roleIds: string[]): string {
+  const payload = Buffer.from(
+    JSON.stringify({ sub, roleIds, type: "access", passwordVersion: 0 }),
+    "utf8"
+  ).toString("base64url")
+  return `mock.${payload}`
+}
 
 test("route chunks load on intent only, never at startup or while idle", async ({
   page,

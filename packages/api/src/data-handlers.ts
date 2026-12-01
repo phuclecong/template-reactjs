@@ -26,6 +26,13 @@ import {
 import { summarizeTasks } from "./dashboard"
 import { publishTaskLiveEvent } from "./live-events"
 import {
+  getPageProjection,
+  listPagesForActor,
+  pageAccessOf,
+  replacePageSettings,
+} from "./page-service"
+import { PAGE_IDS, type PageId } from "./page-access"
+import {
   ADMIN_ROLE_ID,
   holdsRole,
   isAdministratorRoles,
@@ -228,9 +235,8 @@ function parseDueDateBound(raw: string | null): {
 
 /** Lists tasks with simple-rest compatible `_start`/`_end`/`_sort`/`_order`/`q`. */
 function listTasks(request: Request): Response {
-  if (!getAuthUser(request)) {
-    return fail("unauthorized", "Authentication required.", 401)
-  }
+  const guard = requirePageLevel(request, "tasks", "view")
+  if ("response" in guard) return guard.response
 
   const url = new URL(request.url)
   const q = url.searchParams.get("q")?.trim().toLowerCase()
@@ -343,8 +349,9 @@ function listTasks(request: Request): Response {
 
 /** Applies a partial update to several tasks; members may only touch their own. */
 async function bulkUpdateTasks(request: Request): Promise<Response> {
-  const actor = getAuthUser(request)
-  if (!actor) return fail("unauthorized", "Authentication required.", 401)
+  const guard = requirePageLevel(request, "tasks", "edit")
+  if ("response" in guard) return guard.response
+  const actor = guard.actor
 
   const body = await readJson(request)
   if (!body) return fail("invalid_request", "A JSON body is required.", 400)
@@ -713,6 +720,33 @@ function requireAdministrator(request: Request): AdminGuard {
   if (!isAdministrator(actor)) {
     return {
       response: fail("forbidden", "Administrator role required.", 403),
+    }
+  }
+  return { actor }
+}
+
+/** True when the path param is one of the five stable Page ids. */
+function isPageId(value: string | undefined): value is PageId {
+  return value !== undefined && (PAGE_IDS as readonly string[]).includes(value)
+}
+
+type PageLevelGuard = { actor: UserEntity } | { response: Response }
+
+/** Enforces one of the five Pages' view or edit level for the caller. */
+function requirePageLevel(
+  request: Request,
+  pageId: PageId,
+  level: "view" | "edit"
+): PageLevelGuard {
+  const actor = getAuthUser(request)
+  if (!actor) {
+    return { response: fail("unauthorized", "Authentication required.", 401) }
+  }
+  const access = pageAccessOf(actor)(pageId)
+  const allowed = level === "view" ? access.view : access.edit
+  if (!allowed) {
+    return {
+      response: fail("forbidden", "You do not have access to this Page.", 403),
     }
   }
   return { actor }
@@ -1194,11 +1228,10 @@ function toPlanEntry(item: ImportClassification): TaskImportPlanEntry {
  * preview cannot disagree with the write.
  */
 async function importTasks(request: Request): Promise<Response> {
-  const actor = getAuthUser(request)
-  if (!actor) return fail("unauthorized", "Authentication required.", 401)
-  if (!isAdministrator(actor)) {
-    return fail("forbidden", "Admin role required.", 403)
-  }
+  // Import follows Tasks edit (ADR-0027 amendment to ADR-0021): a member with
+  // Tasks edit may import; there is no separate Administrator-only check.
+  const guard = requirePageLevel(request, "tasks", "edit")
+  if ("response" in guard) return guard.response
 
   const rawBody = await request.text()
   if (new TextEncoder().encode(rawBody).byteLength > TASK_IMPORT_MAX_BYTES) {
@@ -1439,8 +1472,9 @@ export const dataHandlers = [
   http.get("*/api/tasks", ({ request }) => listTasks(request)),
 
   http.post("*/api/tasks", async ({ request }) => {
-    const actor = getAuthUser(request)
-    if (!actor) return fail("unauthorized", "Authentication required.", 401)
+    const guard = requirePageLevel(request, "tasks", "edit")
+    if ("response" in guard) return guard.response
+    const actor = guard.actor
     const body = await readJson(request)
     if (!body || typeof body.title !== "string" || body.title.trim() === "") {
       return fail("invalid_request", "A title is required.", 400)
@@ -1480,8 +1514,9 @@ export const dataHandlers = [
   http.post("*/api/tasks/import", ({ request }) => importTasks(request)),
 
   http.patch("*/api/tasks/:id", async ({ request, params }) => {
-    const actor = getAuthUser(request)
-    if (!actor) return fail("unauthorized", "Authentication required.", 401)
+    const guard = requirePageLevel(request, "tasks", "edit")
+    if ("response" in guard) return guard.response
+    const actor = guard.actor
     const id = pathParam(params.id)
     const target = id
       ? tasks.findFirst((query) => query.where({ id }))
@@ -1530,8 +1565,9 @@ export const dataHandlers = [
   }),
 
   http.delete("*/api/tasks/:id", ({ request, params }) => {
-    const actor = getAuthUser(request)
-    if (!actor) return fail("unauthorized", "Authentication required.", 401)
+    const guard = requirePageLevel(request, "tasks", "edit")
+    if ("response" in guard) return guard.response
+    const actor = guard.actor
     const id = pathParam(params.id)
     const target = id
       ? tasks.findFirst((query) => query.where({ id }))
@@ -1550,6 +1586,40 @@ export const dataHandlers = [
     const actor = getAuthUser(request)
     if (!actor) return fail("unauthorized", "Authentication required.", 401)
     return ok(summarizeTasks(tasks.all(), users.all()))
+  }),
+
+  // ---- pages ----
+  http.get("*/api/pages", ({ request }) => {
+    const actor = getAuthUser(request)
+    if (!actor) return fail("unauthorized", "Authentication required.", 401)
+    return ok(listPagesForActor(actor))
+  }),
+
+  http.get("*/api/pages/:id", ({ request, params }) => {
+    const actor = getAuthUser(request)
+    if (!actor) return fail("unauthorized", "Authentication required.", 401)
+    const id = pathParam(params.id)
+    if (!isPageId(id)) return fail("not_found", "Page not found.", 404)
+    if (!pageAccessOf(actor)(id).administer) {
+      return fail("forbidden", "You cannot administer this Page.", 403)
+    }
+    const page = getPageProjection(id)
+    return page ? ok(page) : fail("not_found", "Page not found.", 404)
+  }),
+
+  http.put("*/api/pages/:id", async ({ request, params }) => {
+    const actor = getAuthUser(request)
+    if (!actor) return fail("unauthorized", "Authentication required.", 401)
+    // In this slice only an Administrator may replace Page settings.
+    if (!isAdministrator(actor)) {
+      return fail("forbidden", "Administrator role required.", 403)
+    }
+    const id = pathParam(params.id)
+    if (!isPageId(id)) return fail("not_found", "Page not found.", 404)
+    const body = await readJson(request)
+    const result = await replacePageSettings(actor, id, body)
+    if (!result.ok) return fail(result.code, result.message, result.status)
+    return ok(result.page)
   }),
 
   // ---- roles ----
