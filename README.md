@@ -41,10 +41,11 @@ pnpm dev
 
 3. Log in with a demo account
 
-| Email                | Password     | Role     |
-| -------------------- | ------------ | -------- |
-| `admin@example.com`  | `adminpass`  | `admin`  |
-| `member@example.com` | `memberpass` | `member` |
+| Email                | Password     | Role(s)             |
+| -------------------- | ------------ | ------------------- |
+| `admin@example.com`  | `adminpass`  | `admin`             |
+| `member@example.com` | `memberpass` | `member`            |
+| `bob@example.com`    | `bobpass`    | `member`, `manager` |
 
 ## Commands
 

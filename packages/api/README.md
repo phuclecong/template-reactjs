@@ -124,34 +124,35 @@ import type { AuthResponseBody, PublicUser } from "@workspace/api/service"
 
 ## Demo accounts
 
-The store seeds two accounts (`ensureSeedUsers` / `seedDb`):
+The store seeds three accounts (`ensureSeedUsers` / `seedDb`):
 
-| Email                | Password     | Role     |
-| -------------------- | ------------ | -------- |
-| `admin@example.com`  | `adminpass`  | `admin`  |
-| `member@example.com` | `memberpass` | `member` |
+| Email                | Password     | Roles               |
+| -------------------- | ------------ | ------------------- |
+| `admin@example.com`  | `adminpass`  | `admin`             |
+| `member@example.com` | `memberpass` | `member`            |
+| `bob@example.com`    | `bobpass`    | `member`, `manager` |
 
-Tokens are mock bearer tokens (prefixed `mock.`) that round-trip the user id and role. They are **not** cryptographically signed — the FastAPI backend issues real JWTs.
+Tokens are mock bearer tokens (prefixed `mock.`) that round-trip the user id and Role id array. They are **not** cryptographically signed — the FastAPI backend issues real JWTs.
 
 ## API surface
 
 All routes are under `/api` and use bearer auth unless noted.
 
-| Method | Path              | Auth           | Description                                    |
-| ------ | ----------------- | -------------- | ---------------------------------------------- |
-| POST   | `/auth/register`  | —              | Register; `201`, `409` on duplicate email      |
-| POST   | `/auth/login`     | —              | Log in with email + password                   |
-| POST   | `/auth/refresh`   | —              | Exchange a refresh token for an access token   |
-| POST   | `/auth/logout`    | bearer         | `204`                                          |
-| GET    | `/users`          | bearer         | List users (passwords stripped)                |
-| PATCH  | `/users/:id/role` | admin          | Change a user's role                           |
-| DELETE | `/users/:id`      | admin          | Delete a user                                  |
-| GET    | `/tasks`          | bearer         | List tasks with filters, sort, and pagination  |
-| POST   | `/tasks`          | bearer         | Create a task (assigned to the caller)         |
-| PATCH  | `/tasks/bulk`     | bearer         | Update several tasks; per-id failures reported |
-| PATCH  | `/tasks/:id`      | owner or admin | Update a task                                  |
-| DELETE | `/tasks/:id`      | owner or admin | Delete a task                                  |
-| PUT    | `/password`       | bearer         | Change the caller's password                   |
+| Method | Path               | Auth           | Description                                    |
+| ------ | ------------------ | -------------- | ---------------------------------------------- |
+| POST   | `/auth/register`   | —              | Register; `201`, `409` on duplicate email      |
+| POST   | `/auth/login`      | —              | Log in with email + password                   |
+| POST   | `/auth/refresh`    | —              | Exchange a refresh token for an access token   |
+| POST   | `/auth/logout`     | bearer         | `204`                                          |
+| GET    | `/users`           | bearer         | List users (passwords stripped)                |
+| PUT    | `/users/:id/roles` | admin          | Replace a user's Role set                      |
+| DELETE | `/users/:id`       | admin          | Delete a user                                  |
+| GET    | `/tasks`           | bearer         | List tasks with filters, sort, and pagination  |
+| POST   | `/tasks`           | bearer         | Create a task (assigned to the caller)         |
+| PATCH  | `/tasks/bulk`      | bearer         | Update several tasks; per-id failures reported |
+| PATCH  | `/tasks/:id`       | owner or admin | Update a task                                  |
+| DELETE | `/tasks/:id`       | owner or admin | Delete a task                                  |
+| PUT    | `/password`        | bearer         | Change the caller's password                   |
 
 `GET /tasks` accepts `q`, `status`, `priority`, `assigneeId` (or the literal `"unassigned"`), `dueDate_gte`, `dueDate_lte`, `_start`, `_end`, `_sort`, and `_order`. Sortable fields are `title`, `status`, `priority`, and `dueDate`. Responses include an `x-total-count` header.
 

@@ -1,7 +1,11 @@
 export interface TokenClaims {
   sub: string
-  /** The identity of the Role the User held when the token was issued. */
-  roleId: string
+  /**
+   * The Role ids the User held when the token was issued. Required: a token
+   * without a valid array is rejected, so sessions issued before Role sets are
+   * invalid and the holder re-authenticates.
+   */
+  roleIds: string[]
   type: "access" | "refresh"
   /**
    * The User's password version when the token was issued. An absent claim is
@@ -26,7 +30,7 @@ function base64UrlDecode(input: string): string {
 
 /**
  * Signs a mock bearer token. This is intentionally NOT a cryptographically
- * signed JWT: the mock only needs to round-trip the user id and role so the
+ * signed JWT: the mock only needs to round-trip the user id and Role set so the
  * handlers can resolve the caller. The FastAPI backend will issue real JWTs.
  */
 export function signToken(claims: TokenClaims): string {
@@ -39,8 +43,17 @@ export function verifyToken(token: string): TokenClaims | null {
     const claims = JSON.parse(base64UrlDecode(token.slice(5))) as TokenClaims
     if (
       typeof claims.sub !== "string" ||
-      typeof claims.roleId !== "string" ||
       (claims.type !== "access" && claims.type !== "refresh")
+    ) {
+      return null
+    }
+    // The Role set claim is required and non-empty: every User holds at least
+    // one Role. A missing claim is a pre-change token and must not resolve; an
+    // empty array, a non-array, or a non-string element is malformed.
+    if (
+      !Array.isArray(claims.roleIds) ||
+      claims.roleIds.length === 0 ||
+      !claims.roleIds.every((roleId) => typeof roleId === "string")
     ) {
       return null
     }

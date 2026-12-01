@@ -41,6 +41,17 @@ test("opens the profile from the sidebar footer and shows the authenticated iden
   ).toBeDisabled()
 })
 
+test("shows every held Role under a plural label for a multi-Role user", async ({
+  page,
+}) => {
+  await login(page, "bob@example.com", "bobpass")
+  await openProfile(page)
+
+  const main = page.getByRole("main")
+  await expect(main.getByText("Roles", { exact: true })).toBeVisible()
+  await expect(main.getByText("Manager, Member", { exact: true })).toBeVisible()
+})
+
 test("edits the name, updates the sidebar footer without reload, and persists", async ({
   page,
 }) => {

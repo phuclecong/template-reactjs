@@ -100,9 +100,10 @@ test("a role held by a user cannot be deleted: clear error, row remains", async 
   await page.getByRole("link", { name: "Users" }).click()
   await expect(page).toHaveURL(/\/users$/)
   await expect(page.getByRole("table")).toBeVisible()
-  await page.getByLabel("Role for Alice Member").click()
-  await page.getByRole("option", { name: "Developer", exact: true }).click()
-  await expect(page.getByText("Role updated")).toBeVisible()
+  await page.getByRole("button", { name: "Roles for Alice Member" }).click()
+  await page.getByRole("checkbox", { name: "Developer" }).click()
+  await page.getByRole("button", { name: "Save" }).click()
+  await expect(page.getByText("Roles updated")).toBeVisible()
 
   await openRoles(page)
   const row = await filterByTitle(page, "Developer")

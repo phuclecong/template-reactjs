@@ -1,11 +1,12 @@
 import { useCallback, useMemo } from "react"
 import { useTranslation } from "react-i18next"
 import { useList } from "@refinedev/core"
-import { isAdministratorRole } from "@workspace/api/policy"
+import { isAdministratorRoles } from "@workspace/api/policy"
 import type { TaskRecord } from "@workspace/api/schemas"
 
 import type { UserOption } from "@/pages/tasks/utils"
 import type { CurrentUser } from "@/pages/users/utils"
+import { roleIdsOf } from "@/utils/role-titles"
 
 /**
  * The user lookup the Tasks table needs: options for the assignee controls and
@@ -46,7 +47,7 @@ export function canModifyTask(
   currentUser: CurrentUser
 ): boolean {
   return (
-    isAdministratorRole(currentUser.roleId) ||
+    isAdministratorRoles(roleIdsOf(currentUser.roles)) ||
     task.assigneeId === currentUser.id
   )
 }

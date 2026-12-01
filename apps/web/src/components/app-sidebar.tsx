@@ -4,6 +4,7 @@ import { useLocation } from "react-router-dom"
 import { IntentLink } from "@/components/intent-link"
 import { useTranslation } from "react-i18next"
 import { useLogout } from "@refinedev/core"
+import { formatRoleTitles } from "@/utils/role-titles"
 import {
   ChevronRightIcon,
   ClipboardListIcon,
@@ -46,7 +47,7 @@ import {
 interface AppSidebarUser {
   name: string
   email: string
-  role: RoleSummary
+  roles: RoleSummary[]
 }
 
 /**
@@ -102,6 +103,9 @@ export function AppSidebar({
   const { pathname } = useLocation()
   const { state, isMobile, setOpenMobile } = useSidebar()
   const { mutate: logout, isPending } = useLogout()
+  // Every held Role is visible; the helper sorts defensively rather than
+  // trusting the session projection's order.
+  const roleTitles = formatRoleTitles(user.roles)
 
   // The mobile sidebar renders as an overlay sheet, so following a link should
   // dismiss it rather than leave it covering the destination page.
@@ -187,7 +191,7 @@ export function AppSidebar({
                 <div className="ml-2 grid flex-1 text-left leading-tight">
                   <span className="truncate text-sm">{user.name}</span>
                   <span className="truncate text-xs text-muted-foreground">
-                    {user.role.title}
+                    {roleTitles}
                   </span>
                 </div>
               </DropdownMenuTrigger>
@@ -199,9 +203,7 @@ export function AppSidebar({
                 </DropdownMenuGroup>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
-                  render={
-                    <IntentLink to="/profile" onClick={handleNavigate} />
-                  }
+                  render={<IntentLink to="/profile" onClick={handleNavigate} />}
                 >
                   <UserIcon />
                   {t("profile.editProfile")}

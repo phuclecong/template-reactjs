@@ -41,8 +41,10 @@ function profileUser(overrides: Partial<PublicUser> = {}): PublicUser {
     id: "usr_1",
     name: "Ada Admin",
     email: "admin@example.com",
-    roleId: "rol_admin",
-    role: { id: "rol_admin", title: "Administrator", status: "active" },
+    roles: [
+      { id: "rol_admin", title: "Administrator", status: "active" },
+      { id: "rol_member", title: "Member", status: "active" },
+    ],
     hasPassword: true,
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",
@@ -60,8 +62,11 @@ function authBody(overrides: Record<string, unknown> = {}) {
       id: "usr_1",
       name: "Ada Admin",
       email: "admin@example.com",
-      roleId: "rol_admin",
-      role: { id: "rol_admin", title: "Administrator", status: "active" },
+      // Sorted by title, as the API projects them.
+      roles: [
+        { id: "rol_admin", title: "Administrator", status: "active" },
+        { id: "rol_member", title: "Member", status: "active" },
+      ],
       createdAt: "2026-01-01T00:00:00.000Z",
     },
     ...overrides,
@@ -81,7 +86,25 @@ describe("authProvider", () => {
     expect(result.success).toBe(true)
     expect(result.redirectTo).toBe("/dashboard")
     expect(getAuthToken()).toBe("mock.access")
-    expect(getAuthUser()?.roleId).toBe("rol_admin")
+    expect(getAuthUser()?.roles.map((role) => role.id)).toEqual([
+      "rol_admin",
+      "rol_member",
+    ])
+    expect(getAuthUser()).not.toHaveProperty("roleId")
+  })
+
+  it("getPermissions returns the Role id array, not a scalar", async () => {
+    login.mockResolvedValue({ status: 200, body: authBody() })
+    await authProvider.login({ email: "a@b.c", password: "x" })
+
+    await expect(authProvider.getPermissions?.()).resolves.toEqual([
+      "rol_admin",
+      "rol_member",
+    ])
+  })
+
+  it("getPermissions returns null without a session", async () => {
+    await expect(authProvider.getPermissions?.()).resolves.toBeNull()
   })
 
   it("login surfaces invalid credentials as an error", async () => {
@@ -111,8 +134,7 @@ describe("authProvider", () => {
           id: "usr_google",
           name: "Grace Google",
           email: "google@example.com",
-          roleId: "rol_member",
-          role: { id: "rol_member", title: "Member", status: "active" },
+          roles: [{ id: "rol_member", title: "Member", status: "active" }],
           hasPassword: false,
           createdAt: "2026-01-01T00:00:00.000Z",
           updatedAt: "2026-01-01T00:00:00.000Z",
@@ -130,7 +152,9 @@ describe("authProvider", () => {
     expect(result.redirectTo).toBe("/dashboard")
     expect(getAuthToken()).toBe("mock.access")
     expect(getAuthUser()?.email).toBe("google@example.com")
-    expect(getAuthUser()?.roleId).toBe("rol_member")
+    expect(getAuthUser()?.roles).toEqual([
+      { id: "rol_member", title: "Member", status: "active" },
+    ])
   })
 
   it("login with an idToken maps email_taken to a translated password message", async () => {
@@ -197,7 +221,10 @@ describe("authProvider", () => {
     const result = await authProvider.check()
 
     expect(result.authenticated).toBe(true)
-    expect(getAuthUser()?.roleId).toBe("rol_admin")
+    expect(getAuthUser()?.roles.map((role) => role.id)).toEqual([
+      "rol_admin",
+      "rol_member",
+    ])
     expect(getAuthToken()).toBe("mock.access")
   })
 
@@ -216,7 +243,14 @@ describe("authProvider", () => {
 
     const identity = await authProvider.getIdentity?.()
 
-    expect(identity).toMatchObject({ id: "usr_1", roleId: "rol_admin" })
+    expect(identity).toMatchObject({
+      id: "usr_1",
+      roles: [
+        { id: "rol_admin", title: "Administrator", status: "active" },
+        { id: "rol_member", title: "Member", status: "active" },
+      ],
+    })
+    expect(identity).not.toHaveProperty("roleId")
   })
 
   it("updateSessionUser replaces the cached user with a fresh object", async () => {
@@ -229,7 +263,10 @@ describe("authProvider", () => {
     const after = getAuthUser()
     expect(after).not.toBe(before)
     expect(after?.name).toBe("Ada Renamed")
-    expect(after?.roleId).toBe("rol_admin")
+    expect(after?.roles.map((role) => role.id)).toEqual([
+      "rol_admin",
+      "rol_member",
+    ])
   })
 
   it("updateSessionUser rewrites the persisted session but keeps the token", async () => {
@@ -244,6 +281,59 @@ describe("authProvider", () => {
     ) as { token: string; user: { name: string } }
     expect(persisted.token).toBe("mock.access")
     expect(persisted.user.name).toBe("Ada Renamed")
+    expect(
+      (persisted.user as unknown as { roles: Array<{ id: string }> }).roles.map(
+        (role) => role.id
+      )
+    ).toEqual(["rol_admin", "rol_member"])
+  })
+
+  it("rejects a session persisted in the old scalar Role shape", async () => {
+    sessionStorage.setItem(
+      "auth.session",
+      JSON.stringify({
+        token: "old.token",
+        user: {
+          id: "usr_1",
+          name: "Ada Admin",
+          email: "admin@example.com",
+          roleId: "rol_admin",
+          role: {
+            id: "rol_admin",
+            title: "Administrator",
+            status: "active",
+          },
+        },
+      })
+    )
+
+    vi.resetModules()
+    const fresh = await import("@/providers/auth-provider")
+
+    expect(fresh.getAuthToken()).toBeNull()
+    expect(fresh.getAuthUser()).toBeNull()
+  })
+
+  it("accepts a session persisted with the Role array shape", async () => {
+    const user = {
+      id: "usr_1",
+      name: "Ada Admin",
+      email: "admin@example.com",
+      roles: [
+        { id: "rol_admin", title: "Administrator", status: "active" },
+        { id: "rol_member", title: "Member", status: "active" },
+      ],
+    }
+    sessionStorage.setItem(
+      "auth.session",
+      JSON.stringify({ token: "persisted.access", user })
+    )
+
+    vi.resetModules()
+    const fresh = await import("@/providers/auth-provider")
+
+    expect(fresh.getAuthToken()).toBe("persisted.access")
+    expect(fresh.getAuthUser()).toEqual(user)
   })
 
   it("logout still clears everything after updateSessionUser", async () => {
@@ -266,8 +356,7 @@ describe("authProvider", () => {
           id: "usr_2",
           name: "New User",
           email: "new@example.com",
-          roleId: "rol_member",
-          role: { id: "rol_member", title: "Member", status: "active" },
+          roles: [{ id: "rol_member", title: "Member", status: "active" }],
           createdAt: "2026-01-01T00:00:00.000Z",
         },
       }),
@@ -286,7 +375,7 @@ describe("authProvider", () => {
     )
     expect(result?.success).toBe(true)
     expect(result?.redirectTo).toBe("/dashboard")
-    expect(getAuthUser()?.roleId).toBe("rol_member")
+    expect(getAuthUser()?.roles.map((role) => role.id)).toEqual(["rol_member"])
   })
 
   it("forgotPassword maps a 202 to success without starting a session", async () => {

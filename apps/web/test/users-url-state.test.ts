@@ -54,6 +54,12 @@ describe("parseUsersUrlState", () => {
     expect(state.currentPage).toBe(1)
     expect(state.pageSize).toBe(DEFAULT_PAGE_SIZE)
   })
+
+  it("does not treat the legacy roleId as a sort field", () => {
+    const state = parseUsersUrlState(params("sort=roleId"))
+
+    expect(state.sorters).toEqual(defaultSorters)
+  })
 })
 
 describe("userFilters conversion", () => {

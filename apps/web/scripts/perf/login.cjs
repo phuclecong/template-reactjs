@@ -42,13 +42,17 @@ const SESSION_KEY = "auth.session"
 const {
   adminRoleId,
 } = require("../../../../packages/api/src/system-roles.json")
-const TOKEN_CLAIMS = { sub: "usr_admin", roleId: adminRoleId, type: "access" }
+const TOKEN_CLAIMS = {
+  sub: "usr_admin",
+  roleIds: [adminRoleId],
+  type: "access",
+}
 const SEEDED_ADMIN = {
   id: "usr_admin",
   name: "John Doe Admin",
   email: "admin@example.com",
-  roleId: adminRoleId,
-  role: { id: adminRoleId, title: "Administrator", status: "active" },
+  // The session carries the Role set; the legacy scalar is gone.
+  roles: [{ id: adminRoleId, title: "Administrator", status: "active" }],
 }
 
 function base64UrlEncode(input) {

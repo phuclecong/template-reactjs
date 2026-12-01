@@ -6,6 +6,7 @@ import {
   ensureSeedUsers,
   resetTokens,
   roles,
+  userRoleIds,
   users,
   type ResetTokenEntity,
   type RoleStatus,
@@ -32,8 +33,8 @@ export interface PublicUser {
   id: string
   name: string
   email: string
-  roleId: string
-  role: RoleSummary
+  /** Every Role the User holds; the only Role field in the response. */
+  roles: RoleSummary[]
   /** Whether the User has a password; false for a Google-only User. */
   hasPassword: boolean
   createdAt: string
@@ -53,18 +54,30 @@ export interface ServiceResult {
   body: unknown
 }
 
+/**
+ * Resolves one stored Role id to the identity and display summary the contract
+ * embeds. The seed and write paths guarantee the Role exists; the fallback
+ * keeps an unknown reference from turning a read into a 500.
+ */
+function toRoleSummary(roleId: string): RoleSummary {
+  const role = roles.findFirst((query) => query.where({ id: roleId }))
+  return role
+    ? { id: role.id, title: role.title, status: role.status }
+    : { id: roleId, title: roleId, status: "active" }
+}
+
 export function toPublicUser(user: UserEntity): PublicUser {
-  const role = roles.findFirst((query) => query.where({ id: user.roleId }))
   return {
     id: user.id,
     name: user.name,
     email: user.email,
-    roleId: user.roleId,
-    role: role
-      ? { id: role.id, title: role.title, status: role.status }
-      : // The seed and registration paths guarantee the Role exists; the
-        // fallback keeps an unknown reference from turning a read into a 500.
-        { id: user.roleId, title: user.roleId, status: "active" },
+    roles: userRoleIds(user)
+      .map(toRoleSummary)
+      // Title order is the contract; the id tiebreak keeps the order stable
+      // if a legacy or hand-edited store holds two Roles with one title.
+      .sort(
+        (a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id)
+      ),
     // Server-derived: a Google-only User has no stored password. This is the
     // client's signal for whether password change can succeed.
     hasPassword: user.password != null,
@@ -96,16 +109,19 @@ function isCurrentPasswordVersion(
 
 function authResponse(user: UserEntity): AuthResponseBody {
   const passwordVersion = passwordVersionOf(user)
+  // The Role id array is the sole Role claim on both tokens; legacy stored
+  // records normalize through `userRoleIds`, so no scalar is ever signed.
+  const roleIds = userRoleIds(user)
   return {
     accessToken: signToken({
       sub: user.id,
-      roleId: user.roleId,
+      roleIds,
       type: "access",
       passwordVersion,
     }),
     refreshToken: signToken({
       sub: user.id,
-      roleId: user.roleId,
+      roleIds,
       type: "refresh",
       passwordVersion,
     }),
@@ -161,7 +177,7 @@ export async function registerUser(
     id: `usr_${crypto.randomUUID()}`,
     name,
     email: normalizedEmail,
-    roleId: MEMBER_ROLE_ID,
+    roleIds: [MEMBER_ROLE_ID],
     password,
     createdAt: new Date().toISOString(),
   })
@@ -307,7 +323,7 @@ export async function googleLogin(idToken: unknown): Promise<ServiceResult> {
     id: `usr_${crypto.randomUUID()}`,
     name,
     email: normalizedEmail,
-    roleId: MEMBER_ROLE_ID,
+    roleIds: [MEMBER_ROLE_ID],
     password: null,
     googleSub: sub,
     createdAt: new Date().toISOString(),

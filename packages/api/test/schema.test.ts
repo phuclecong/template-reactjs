@@ -76,6 +76,40 @@ describe("userRecordSchema", () => {
     )
     expect(userRecordSchema.safeParse(user()).success).toBe(true)
   })
+
+  it("accepts a Role id set without the legacy scalar", () => {
+    const legacy = user()
+    delete (legacy as { roleId?: unknown }).roleId
+    const parsed = userRecordSchema.safeParse({
+      ...legacy,
+      roleIds: ["rol_member", "rol_manager"],
+    })
+    expect(parsed.success).toBe(true)
+    if (!parsed.success) return
+    expect(parsed.data.roleIds).toEqual(["rol_member", "rol_manager"])
+  })
+
+  it("accepts both storage shapes while legacy records are readable", () => {
+    expect(
+      userRecordSchema.safeParse(
+        user({ roleIds: ["rol_member", "rol_manager"] })
+      ).success
+    ).toBe(true)
+  })
+
+  it("requires at least one Role storage shape", () => {
+    const record = user()
+    delete (record as { roleId?: unknown }).roleId
+    expect(userRecordSchema.safeParse(record).success).toBe(false)
+  })
+
+  it("rejects an empty Role id set", () => {
+    const record = user()
+    delete (record as { roleId?: unknown }).roleId
+    expect(userRecordSchema.safeParse({ ...record, roleIds: [] }).success).toBe(
+      false
+    )
+  })
 })
 
 describe("roleRecordSchema", () => {

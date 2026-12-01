@@ -50,19 +50,22 @@ describe("perf login step", () => {
     const session = JSON.parse(login.buildSession())
 
     expect(session.token).toBe(
-      signToken({ sub: "usr_admin", roleId: "rol_admin", type: "access" })
+      signToken({ sub: "usr_admin", roleIds: ["rol_admin"], type: "access" })
     )
     expect(session.user).toEqual({
       id: "usr_admin",
       name: "John Doe Admin",
       email: "admin@example.com",
-      roleId: "rol_admin",
-      role: {
-        id: "rol_admin",
-        title: "Administrator",
-        status: "active",
-      },
+      roles: [
+        {
+          id: "rol_admin",
+          title: "Administrator",
+          status: "active",
+        },
+      ],
     })
+    expect(session.user).not.toHaveProperty("roleId")
+    expect(session.user).not.toHaveProperty("role")
   })
 
   it("seeds the audited dashboard tab before app modules run, without navigating", async () => {

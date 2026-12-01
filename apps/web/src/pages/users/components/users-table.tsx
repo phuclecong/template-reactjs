@@ -16,22 +16,22 @@ import {
   type HttpError,
 } from "@refinedev/core"
 import type { ColumnDef } from "@tanstack/react-table"
-import { isAdministratorRole } from "@workspace/api/policy"
-import type { RoleRecord } from "@workspace/api/schemas"
+import { isAdministratorRoles } from "@workspace/api/policy"
+import type { RoleRecord, RoleSummary } from "@workspace/api/schemas"
 import {
   TablePageLayout,
   TableShellView,
 } from "@workspace/shared-lib/components"
 import { useDialog, useTableShell } from "@workspace/shared-lib/hooks"
+import { Badge } from "@workspace/ui/components/badge"
 import { Button } from "@workspace/ui/components/button"
+import { Checkbox } from "@workspace/ui/components/checkbox"
 import { ConfirmDialog } from "@workspace/ui/components/confirm-dialog"
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@workspace/ui/components/select"
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@workspace/ui/components/popover"
 
 import { UsersFilterBar } from "@/pages/users/components/users-filter-bar"
 import {
@@ -46,7 +46,8 @@ import {
   userFiltersToCrud,
 } from "@/pages/users/utils/url-state"
 import { apiUrl } from "@/utils/api-url"
-import { describeError } from "@/utils/http-error"
+import { describeError, errorCode } from "@/utils/http-error"
+import { roleIdsOf } from "@/utils/role-titles"
 
 /** The search box commits after the user pauses for this long. */
 const SEARCH_DEBOUNCE_MS = 300
@@ -71,55 +72,201 @@ const EMPTY_ROLE_CATALOGUE: RoleCatalogue = { records: [], byId: new Map() }
 
 const RoleCatalogueContext = createContext<RoleCatalogue>(EMPTY_ROLE_CATALOGUE)
 
+/** One Badge per held Role; an inactive Role is still shown but muted. */
+function RoleChips({ roles }: { roles: readonly RoleSummary[] }) {
+  return (
+    <span className="flex flex-wrap items-center gap-1">
+      {roles.map((role) => (
+        <Badge
+          key={role.id}
+          variant="outline"
+          data-status={role.status}
+          className={
+            role.status === "inactive"
+              ? "border-dashed font-normal text-muted-foreground opacity-60"
+              : "font-normal"
+          }
+        >
+          {role.title}
+        </Badge>
+      ))}
+    </span>
+  )
+}
+
 /**
- * The Role assignment control. It reads the fetched catalogue from context, so
- * the columns stay stable while the Roles list loads, and Members keep the
- * read-only Role title.
+ * The Administrator's Role-set editor. The chips themselves are the trigger,
+ * so the committed set stays visible while closed. The draft is local and is
+ * reset from the committed set each time the popover opens; Cancel or Escape
+ * closes it without a request.
  */
-function RoleCell({
-  user,
-  isAdmin,
-  onChangeRole,
-}: {
-  user: UserRow
-  isAdmin: boolean
-  onChangeRole: (user: UserRow, roleId: string) => void
-}) {
+function EditableRolesCell({ user }: { user: UserRow }) {
   const { t } = useTranslation()
   const roleCatalogue = useContext(RoleCatalogueContext)
+  const invalidate = useInvalidate()
+  const [open, setOpen] = useState(false)
+  const [draft, setDraft] = useState<string[]>(() => roleIdsOf(user.roles))
+  const { mutate, mutation } = useCustomMutation<
+    UserRow,
+    HttpError,
+    { roleIds: string[] }
+  >({})
 
-  if (!isAdmin) return user.role.title
+  // Active Roles are assignable. A held Role always appears; when the
+  // catalogue has not loaded its title/status come from the User's own Role
+  // summaries, and an inactive held Role is offered checked and disabled.
+  const options = useMemo<RoleSummary[]>(() => {
+    const byId = new Map<string, RoleSummary>()
+    for (const role of roleCatalogue.records) {
+      if (role.status === "active") {
+        byId.set(role.id, {
+          id: role.id,
+          title: role.title,
+          status: role.status,
+        })
+      }
+    }
+    for (const held of user.roles) {
+      const catalogueRole = roleCatalogue.byId.get(held.id)
+      const merged: RoleSummary = catalogueRole
+        ? {
+            id: catalogueRole.id,
+            title: catalogueRole.title,
+            status: catalogueRole.status,
+          }
+        : held
+      if (merged.status === "inactive" || !byId.has(merged.id)) {
+        byId.set(merged.id, merged)
+      }
+    }
+    return [...byId.values()].sort(
+      (a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id)
+    )
+  }, [roleCatalogue, user.roles])
+
+  const handleOpenChange = useCallback(
+    (next: boolean) => {
+      if (next) setDraft(roleIdsOf(user.roles))
+      setOpen(next)
+    },
+    [user.roles]
+  )
+
+  const toggleRole = useCallback((roleId: string, checked: boolean) => {
+    setDraft((current) => {
+      if (checked) {
+        return current.includes(roleId) ? current : [...current, roleId]
+      }
+      return current.filter((id) => id !== roleId)
+    })
+  }, [])
+
+  const handleSave = useCallback(() => {
+    const roleIds = [...new Set(draft)]
+    // The UI disables Save for an empty set; guard the handler as well so a
+    // programmatic activation can never send an invalid replacement.
+    if (roleIds.length === 0 || mutation.isPending) return
+    mutate(
+      {
+        // One declarative replacement of the whole set; the row then refetches.
+        url: `${apiUrl}/users/${user.id}/roles`,
+        method: "put",
+        values: { roleIds },
+        successNotification: {
+          message: t("users.rolesUpdated"),
+          type: "success",
+        },
+        errorNotification: (error) => ({
+          message: t("users.failedRolesUpdate"),
+          type: "error",
+          description:
+            errorCode(error) === "last_administrator"
+              ? t("users.lastAdministrator")
+              : describeError(error),
+        }),
+      },
+      {
+        onSuccess: () => {
+          setOpen(false)
+          void invalidate({ resource: "users", invalidates: ["list"] })
+        },
+      }
+    )
+  }, [draft, mutation.isPending, mutate, user.id, t, invalidate])
 
   return (
-    <Select
-      value={user.roleId}
-      onValueChange={(value) => {
-        if (typeof value === "string") onChangeRole(user, value)
-      }}
-    >
-      <SelectTrigger aria-label={t("users.roleLabel", { name: user.name })}>
-        <SelectValue>
-          {(value: string | null) =>
-            (value ? roleCatalogue.byId.get(value)?.title : null) ??
-            user.role.title
-          }
-        </SelectValue>
-      </SelectTrigger>
-      <SelectContent>
-        {roleCatalogue.records.map((role) => (
-          <SelectItem
-            key={role.id}
-            value={role.id}
-            // Inactive Roles stay visible for the User who already holds one
-            // but are unavailable for a new assignment.
-            disabled={role.status === "inactive" && role.id !== user.roleId}
+    <Popover open={open} onOpenChange={handleOpenChange}>
+      <PopoverTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            className="h-auto max-w-full justify-start gap-1 p-0 text-left whitespace-normal"
+            aria-label={t("users.rolesLabel", { name: user.name })}
+          />
+        }
+      >
+        <RoleChips roles={user.roles} />
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-64">
+        <div className="flex flex-col gap-2">
+          {options.map((role) => (
+            <label
+              key={role.id}
+              className="flex items-center gap-2 text-sm"
+              data-status={role.status}
+            >
+              <Checkbox
+                checked={draft.includes(role.id)}
+                disabled={role.status === "inactive"}
+                onCheckedChange={(checked) =>
+                  toggleRole(role.id, Boolean(checked))
+                }
+                aria-label={role.title}
+              />
+              <span
+                className={
+                  role.status === "inactive"
+                    ? "text-muted-foreground"
+                    : undefined
+                }
+              >
+                {role.title}
+              </span>
+            </label>
+          ))}
+        </div>
+        <div className="flex justify-end gap-2">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => setOpen(false)}
           >
-            {role.title}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+            {t("common.cancel")}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            onClick={handleSave}
+            disabled={draft.length === 0 || mutation.isPending}
+          >
+            {t("common.save")}
+          </Button>
+        </div>
+      </PopoverContent>
+    </Popover>
   )
+}
+
+/**
+ * The Roles column body. A non-Administrator sees read-only chips; an
+ * Administrator gets the inline multi-select editor.
+ */
+function RolesCell({ user, isAdmin }: { user: UserRow; isAdmin: boolean }) {
+  if (!isAdmin) return <RoleChips roles={user.roles} />
+  return <EditableRolesCell user={user} />
 }
 
 /**
@@ -158,15 +305,6 @@ export function UsersTable({ currentUser }: { currentUser: CurrentUser }) {
     [roleRecords, roleById]
   )
 
-  const invalidate = useInvalidate()
-  const roleMutation = useCustomMutation<
-    UserRow,
-    HttpError,
-    { roleId: string }
-  >({})
-  // Bind the stable mutation function so `changeRole` (and therefore the
-  // `columns` memo) keeps its identity across renders.
-  const mutateRole = roleMutation.mutate
   const deleteMutation = useDelete<UserRow>({})
 
   const deleteDialog = useDialog<UserRow>()
@@ -174,35 +312,7 @@ export function UsersTable({ currentUser }: { currentUser: CurrentUser }) {
   // (a `useCallback`) rather than on the fresh `deleteDialog` object.
   const openDelete = deleteDialog.open
 
-  const isAdmin = isAdministratorRole(currentUser.roleId)
-
-  const changeRole = useCallback(
-    (user: UserRow, nextRoleId: string) => {
-      if (nextRoleId === user.roleId) return
-      mutateRole(
-        {
-          url: `${apiUrl}/users/${user.id}/role`,
-          method: "patch",
-          values: { roleId: nextRoleId },
-          successNotification: {
-            message: t("users.roleUpdated"),
-            type: "success",
-          },
-          errorNotification: (error) => ({
-            message: t("users.failedRoleUpdate"),
-            type: "error",
-            description: describeError(error),
-          }),
-        },
-        {
-          onSuccess: () => {
-            void invalidate({ resource: "users", invalidates: ["list"] })
-          },
-        }
-      )
-    },
-    [mutateRole, invalidate, t]
-  )
+  const isAdmin = isAdministratorRoles(roleIdsOf(currentUser.roles))
 
   const confirmDelete = useCallback(() => {
     if (!deleteDialog.data) return
@@ -234,16 +344,11 @@ export function UsersTable({ currentUser }: { currentUser: CurrentUser }) {
         size: USER_COLUMN_WIDTHS.email,
       },
       {
-        accessorKey: "roleId",
-        header: t("users.columns.role"),
-        size: USER_COLUMN_WIDTHS.role,
-        cell: ({ row }) => (
-          <RoleCell
-            user={row.original}
-            isAdmin={isAdmin}
-            onChangeRole={changeRole}
-          />
-        ),
+        id: "roles",
+        header: t("users.columns.roles"),
+        size: USER_COLUMN_WIDTHS.roles,
+        enableSorting: false,
+        cell: ({ row }) => <RolesCell user={row.original} isAdmin={isAdmin} />,
       },
     ]
 
@@ -267,7 +372,7 @@ export function UsersTable({ currentUser }: { currentUser: CurrentUser }) {
     }
 
     return cols
-  }, [t, isAdmin, changeRole, openDelete])
+  }, [t, isAdmin, openDelete])
 
   const {
     reactTable,
