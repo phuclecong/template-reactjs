@@ -177,8 +177,15 @@ function compareUserValues(
 
 /** Lists users with simple-rest compatible `_start`/`_end`/`_sort`/`_order`/`q`/`roleId`. */
 function listUsers(request: Request): Response {
-  if (!getAuthUser(request)) {
+  const actor = getAuthUser(request)
+  if (!actor) {
     return fail("unauthorized", "Authentication required.", 401)
+  }
+  // The User catalogue backs the Users Page and the Tasks Page's assignee
+  // display/picker, so Users view or Tasks view is enough (auxiliary read).
+  const access = pageAccessOf(actor)
+  if (!access("users").view && !access("tasks").view) {
+    return fail("forbidden", "You do not have access to this Page.", 403)
   }
 
   const url = new URL(request.url)
@@ -465,8 +472,15 @@ function parseRoleDateBound(raw: string | null): number | null | undefined {
 
 /** Lists roles with simple-rest compatible `_start`/`_end`/`_sort`/`_order`. */
 function listRoles(request: Request): Response {
-  if (!getAuthUser(request)) {
+  const actor = getAuthUser(request)
+  if (!actor) {
     return fail("unauthorized", "Authentication required.", 401)
+  }
+  // The Role catalogue backs the Roles Page and the Users Page's Role filter
+  // and editor, so Roles view or Users view is enough (auxiliary read).
+  const access = pageAccessOf(actor)
+  if (!access("roles").view && !access("users").view) {
+    return fail("forbidden", "You do not have access to this Page.", 403)
   }
 
   const url = new URL(request.url)
@@ -566,11 +580,10 @@ function listRoles(request: Request): Response {
   })
 }
 
-/** Returns a Role by id, or 404. Any authenticated caller may read it. */
+/** Returns a Role by id, or 404. Reading a single Role requires Roles view. */
 function getRole(request: Request, id: string | undefined): Response {
-  if (!getAuthUser(request)) {
-    return fail("unauthorized", "Authentication required.", 401)
-  }
+  const guard = requirePageLevel(request, "roles", "view")
+  if ("response" in guard) return guard.response
   const role = id ? roles.findFirst((query) => query.where({ id })) : undefined
   if (!role) return fail("not_found", "Role not found.", 404)
   return ok(toPublicRole(role))
@@ -711,22 +724,6 @@ function normalizeRoleDescription(raw: unknown): Normalized<string | null> {
   return { ok: true, value: value === "" ? null : value }
 }
 
-type AdminGuard = { actor: UserEntity } | { response: Response }
-
-/** Enforces the Administrator-only write rule. */
-function requireAdministrator(request: Request): AdminGuard {
-  const actor = getAuthUser(request)
-  if (!actor) {
-    return { response: fail("unauthorized", "Authentication required.", 401) }
-  }
-  if (!isAdministrator(actor)) {
-    return {
-      response: fail("forbidden", "Administrator role required.", 403),
-    }
-  }
-  return { actor }
-}
-
 /** True when the path param is one of the five stable Page ids. */
 function isPageId(value: string | undefined): value is PageId {
   return value !== undefined && (PAGE_IDS as readonly string[]).includes(value)
@@ -755,7 +752,7 @@ function requirePageLevel(
 }
 
 async function createRole(request: Request): Promise<Response> {
-  const guard = requireAdministrator(request)
+  const guard = requirePageLevel(request, "roles", "edit")
   if ("response" in guard) return guard.response
 
   const body = await readJson(request)
@@ -809,7 +806,7 @@ async function updateRole(
   request: Request,
   id: string | undefined
 ): Promise<Response> {
-  const guard = requireAdministrator(request)
+  const guard = requirePageLevel(request, "roles", "edit")
   if ("response" in guard) return guard.response
 
   const target = id
@@ -885,7 +882,7 @@ async function deleteRole(
   request: Request,
   id: string | undefined
 ): Promise<Response> {
-  const guard = requireAdministrator(request)
+  const guard = requirePageLevel(request, "roles", "edit")
   if ("response" in guard) return guard.response
 
   const target = id
@@ -930,7 +927,7 @@ interface BulkFailure {
 }
 
 async function bulkUpdateRoles(request: Request): Promise<Response> {
-  const guard = requireAdministrator(request)
+  const guard = requirePageLevel(request, "roles", "edit")
   if ("response" in guard) return guard.response
 
   const body = await readJson(request)
@@ -1015,7 +1012,7 @@ async function bulkUpdateRoles(request: Request): Promise<Response> {
 }
 
 async function bulkDeleteRoles(request: Request): Promise<Response> {
-  const guard = requireAdministrator(request)
+  const guard = requirePageLevel(request, "roles", "edit")
   if ("response" in guard) return guard.response
 
   const body = await readJson(request)
@@ -1430,8 +1427,9 @@ export const dataHandlers = [
   http.get("*/api/users", ({ request }) => listUsers(request)),
 
   http.put("*/api/users/:id/roles", async ({ request, params }) => {
-    const guard = requireAdministrator(request)
+    const guard = requirePageLevel(request, "users", "edit")
     if ("response" in guard) return guard.response
+    const actor = guard.actor
 
     const id = pathParam(params.id)
     const target = id
@@ -1449,6 +1447,18 @@ export const dataHandlers = [
     }
     const roleIds = validation.roleIds
 
+    // Administrator carve-out: only an Administrator may change whether the
+    // target holds the Administrator System Role.
+    const currentAdmin = userHoldsRole(target, ADMIN_ROLE_ID)
+    const nextAdmin = holdsRole(roleIds, ADMIN_ROLE_ID)
+    if (!isAdministrator(actor) && currentAdmin !== nextAdmin) {
+      return fail(
+        "forbidden",
+        "Only an Administrator can grant or remove the Administrator Role.",
+        403
+      )
+    }
+
     if (wouldRemoveLastAdministrator(target, roleIds)) {
       return fail(
         "last_administrator",
@@ -1465,7 +1475,7 @@ export const dataHandlers = [
         // storage shapes cannot disagree.
         delete draft.roleId
         draft.updatedAt = now
-        draft.updatedBy = guard.actor.id
+        draft.updatedBy = actor.id
       },
       strict: true,
     })
@@ -1473,16 +1483,23 @@ export const dataHandlers = [
   }),
 
   http.delete("*/api/users/:id", async ({ request, params }) => {
-    const actor = getAuthUser(request)
-    if (!actor) return fail("unauthorized", "Authentication required.", 401)
-    if (!isAdministrator(actor)) {
-      return fail("forbidden", "Admin role required.", 403)
-    }
+    const guard = requirePageLevel(request, "users", "edit")
+    if ("response" in guard) return guard.response
+    const actor = guard.actor
     const id = pathParam(params.id)
     const target = id
       ? users.findFirst((query) => query.where({ id }))
       : undefined
     if (!target) return fail("not_found", "User not found.", 404)
+    // Administrator carve-out: only an Administrator may delete a User holding
+    // the Administrator System Role.
+    if (!isAdministrator(actor) && userHoldsRole(target, ADMIN_ROLE_ID)) {
+      return fail(
+        "forbidden",
+        "Only an Administrator can delete a User holding the Administrator Role.",
+        403
+      )
+    }
     const orphaned = solePageAdminPages("user", target.id)
     if (orphaned.length > 0) {
       return fail(

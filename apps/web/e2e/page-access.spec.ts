@@ -1,6 +1,13 @@
 import { expect, test, type ConsoleMessage, type Page } from "@playwright/test"
 
-import { findConsoleEvent, login, loginToTasks, openTasks } from "./helpers"
+import {
+  findConsoleEvent,
+  login,
+  loginToTasks,
+  openTasks,
+  rowByText,
+  scrollRowIntoView,
+} from "./helpers"
 
 /**
  * Directly replaces a Page's access settings through the mock API, using the
@@ -82,7 +89,10 @@ test("an Administrator switches Tasks to private and emits the Business event", 
   await expect(dialog).toBeHidden()
 
   await expect
-    .poll(async () => (await findConsoleEvent(messages, "page.access_updated"))?.data)
+    .poll(
+      async () =>
+        (await findConsoleEvent(messages, "page.access_updated"))?.data
+    )
     .toEqual({ pageId: "tasks", accessMode: "private" })
 })
 
@@ -107,7 +117,9 @@ test("a member without Tasks access loses the nav item and gets No-access", asyn
   // Direct URL entry renders the in-shell No-access page at the same URL.
   await page.goto("/tasks")
   await expect(page).toHaveURL(/\/tasks$/)
-  await expect(page.getByRole("heading", { name: "Access denied" })).toBeVisible()
+  await expect(
+    page.getByRole("heading", { name: "Access denied" })
+  ).toBeVisible()
   await expect(
     page.getByText("You don't have access to the Tasks page.")
   ).toBeVisible()
@@ -117,7 +129,9 @@ test("a member without Tasks access loses the nav item and gets No-access", asyn
   await expect(page).toHaveURL(/\/dashboard$/)
 })
 
-test("a member with Tasks view gets read-only affordances", async ({ page }) => {
+test("a member with Tasks view gets read-only affordances", async ({
+  page,
+}) => {
   await login(page, "admin@example.com", "adminpass")
   await setPageAccess(page, "tasks", {
     accessMode: "private",
@@ -198,7 +212,9 @@ test("a non-Administrator Page admin administers only their Page and transfers i
   await expect(accessButton).toHaveCount(0)
 })
 
-test("a member with Tasks edit sees the write affordances", async ({ page }) => {
+test("a member with Tasks edit sees the write affordances", async ({
+  page,
+}) => {
   await login(page, "admin@example.com", "adminpass")
   await setPageAccess(page, "tasks", {
     accessMode: "private",
@@ -219,4 +235,29 @@ test("a member with Tasks edit sees the write affordances", async ({ page }) => 
   await expect(
     page.getByRole("checkbox", { name: "Select all tasks" })
   ).toBeVisible()
+})
+
+test("a Tasks-only viewer still sees assignee names on the Tasks table", async ({
+  page,
+}) => {
+  // Remove the member's Users view while keeping the seeded public Tasks Page.
+  await login(page, "admin@example.com", "adminpass")
+  await setPageAccess(page, "users", {
+    accessMode: "private",
+    admins: [{ type: "role", id: "rol_admin" }],
+    permissions: [],
+  })
+  await signOut(page)
+
+  await login(page, "member@example.com", "memberpass")
+  await expect(page.getByRole("link", { name: "Users" })).toHaveCount(0)
+  await openTasks(page)
+
+  // The assignee column resolves names through GET /users, which is allowed
+  // under Tasks view even though the member can no longer open the Users Page.
+  const contractRow = await scrollRowIntoView(
+    page,
+    rowByText(page, "Author the OpenAPI contract")
+  )
+  await expect(contractRow.getByText("John Doe Admin")).toBeVisible()
 })

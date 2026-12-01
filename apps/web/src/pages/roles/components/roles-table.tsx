@@ -19,6 +19,7 @@ import {
   TooltipTrigger,
 } from "@workspace/ui/components/tooltip"
 
+import { AccessSettingsAction } from "@/components/access-settings-dialog"
 import {
   RoleFormDrawer,
   type RoleFormDrawerHandle,
@@ -267,6 +268,7 @@ export function RolesTable() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-xl font-semibold">{t("roles.title")}</h1>
         <div className="flex items-center gap-2">
+          <AccessSettingsAction pageId="roles" />
           {canCreate ? (
             <Button
               type="button"
