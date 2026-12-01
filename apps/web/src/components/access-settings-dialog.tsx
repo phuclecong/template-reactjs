@@ -7,11 +7,12 @@ import {
   type HttpError,
 } from "@refinedev/core"
 import type { components } from "@workspace/api/contract"
-import type {
-  PageAccessMode,
-  PageId,
-  PagePermissionLevel,
-  PageSubjectType,
+import {
+  pageSubjectKey,
+  type PageAccessMode,
+  type PageId,
+  type PagePermissionLevel,
+  type PageSubjectType,
 } from "@workspace/api/page-access"
 import { ADMIN_ROLE_ID } from "@workspace/api/policy"
 import { Button } from "@workspace/ui/components/button"
@@ -63,10 +64,6 @@ type SubjectCandidate = {
   name: string
 }
 
-function subjectKey(type: PageSubjectType, id: string): string {
-  return `${type}:${id}`
-}
-
 /** The seeded Administrator Role entry is the immutable owner of the Page. */
 function isAdministratorRoleEntry(admin: AdminDraft): boolean {
   return admin.type === "role" && admin.id === ADMIN_ROLE_ID
@@ -86,6 +83,81 @@ function translateAccessSettingsError(
     return t("accessSettings.errors.forbidden")
   }
   return t("accessSettings.saveFailed")
+}
+
+/**
+ * The grouped User/Role subject picker shared by the "add Page admin" and
+ * "add permission" controls. It emits the parsed `{ type, id, name }` candidate
+ * instead of the `"type:id"` string, so the string is parsed in one place.
+ */
+function SubjectPicker({
+  candidates,
+  value,
+  onSelect,
+  ariaLabel,
+}: {
+  candidates: SubjectCandidate[]
+  value: SubjectCandidate | null
+  onSelect: (subject: SubjectCandidate) => void
+  ariaLabel: string
+}) {
+  const { t } = useTranslation()
+  const byKey = useMemo(
+    () =>
+      new Map(
+        candidates.map((candidate) => [
+          pageSubjectKey(candidate.type, candidate.id),
+          candidate,
+        ])
+      ),
+    [candidates]
+  )
+
+  return (
+    <Select
+      value={value ? pageSubjectKey(value.type, value.id) : ""}
+      onValueChange={(selected) => {
+        const candidate = byKey.get(selected ?? "")
+        if (candidate) onSelect(candidate)
+      }}
+    >
+      <SelectTrigger
+        size="sm"
+        className="min-w-0 flex-1"
+        aria-label={ariaLabel}
+      >
+        <SelectValue placeholder={t("accessSettings.subject")} />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectGroup>
+          <SelectLabel>{t("accessSettings.users")}</SelectLabel>
+          {candidates
+            .filter((candidate) => candidate.type === "user")
+            .map((candidate) => (
+              <SelectItem
+                key={pageSubjectKey(candidate.type, candidate.id)}
+                value={pageSubjectKey(candidate.type, candidate.id)}
+              >
+                {candidate.name}
+              </SelectItem>
+            ))}
+        </SelectGroup>
+        <SelectGroup>
+          <SelectLabel>{t("accessSettings.roles")}</SelectLabel>
+          {candidates
+            .filter((candidate) => candidate.type === "role")
+            .map((candidate) => (
+              <SelectItem
+                key={pageSubjectKey(candidate.type, candidate.id)}
+                value={pageSubjectKey(candidate.type, candidate.id)}
+              >
+                {candidate.name}
+              </SelectItem>
+            ))}
+        </SelectGroup>
+      </SelectContent>
+    </Select>
+  )
 }
 
 /**
@@ -115,8 +187,9 @@ function AccessSettingsForm({ page, onClose }: { page: Page; onClose: () => void
       name: permission.name,
     }))
   )
-  const [newAdminSubject, setNewAdminSubject] = useState("")
-  const [newSubject, setNewSubject] = useState("")
+  const [newAdminSubject, setNewAdminSubject] =
+    useState<SubjectCandidate | null>(null)
+  const [newSubject, setNewSubject] = useState<SubjectCandidate | null>(null)
   const [newLevel, setNewLevel] = useState<PagePermissionLevel>("view")
   const [error, setError] = useState<string | null>(null)
 
@@ -128,10 +201,10 @@ function AccessSettingsForm({ page, onClose }: { page: Page; onClose: () => void
 
   const usedKeys = useMemo(() => {
     const keys = new Set(
-      admins.map((admin) => subjectKey(admin.type, admin.id))
+      admins.map((admin) => pageSubjectKey(admin.type, admin.id))
     )
     for (const permission of permissions) {
-      keys.add(subjectKey(permission.type, permission.id))
+      keys.add(pageSubjectKey(permission.type, permission.id))
     }
     return keys
   }, [admins, permissions])
@@ -148,7 +221,7 @@ function AccessSettingsForm({ page, onClose }: { page: Page; onClose: () => void
       name: role.name,
     }))
     return [...users, ...roles].filter(
-      (candidate) => !usedKeys.has(subjectKey(candidate.type, candidate.id))
+      (candidate) => !usedKeys.has(pageSubjectKey(candidate.type, candidate.id))
     )
   }, [page.subjectOptions, usedKeys])
 
@@ -161,7 +234,7 @@ function AccessSettingsForm({ page, onClose }: { page: Page; onClose: () => void
   ) => {
     setPermissions((current) =>
       current.map((entry) =>
-        subjectKey(entry.type, entry.id) === subjectKey(permission.type, permission.id)
+        pageSubjectKey(entry.type, entry.id) === pageSubjectKey(permission.type, permission.id)
           ? { ...entry, level }
           : entry
       )
@@ -172,25 +245,24 @@ function AccessSettingsForm({ page, onClose }: { page: Page; onClose: () => void
     setPermissions((current) =>
       current.filter(
         (entry) =>
-          subjectKey(entry.type, entry.id) !==
-          subjectKey(permission.type, permission.id)
+          pageSubjectKey(entry.type, entry.id) !==
+          pageSubjectKey(permission.type, permission.id)
       )
     )
   }
 
   const addPermission = () => {
     if (!newSubject) return
-    const separator = newSubject.indexOf(":")
-    const type = newSubject.slice(0, separator) as PageSubjectType
-    const id = newSubject.slice(separator + 1)
-    const candidate = subjectCandidates.find(
-      (entry) => subjectKey(entry.type, entry.id) === newSubject
-    )
     setPermissions((current) => [
       ...current,
-      { type, id, level: newLevel, name: candidate?.name },
+      {
+        type: newSubject.type,
+        id: newSubject.id,
+        level: newLevel,
+        name: newSubject.name,
+      },
     ])
-    setNewSubject("")
+    setNewSubject(null)
   }
 
   const removeAdmin = (admin: AdminDraft) => {
@@ -198,21 +270,18 @@ function AccessSettingsForm({ page, onClose }: { page: Page; onClose: () => void
     setAdmins((current) =>
       current.filter(
         (entry) =>
-          subjectKey(entry.type, entry.id) !== subjectKey(admin.type, admin.id)
+          pageSubjectKey(entry.type, entry.id) !== pageSubjectKey(admin.type, admin.id)
       )
     )
   }
 
   const addAdmin = () => {
     if (!newAdminSubject) return
-    const separator = newAdminSubject.indexOf(":")
-    const type = newAdminSubject.slice(0, separator) as PageSubjectType
-    const id = newAdminSubject.slice(separator + 1)
-    const candidate = subjectCandidates.find(
-      (entry) => subjectKey(entry.type, entry.id) === newAdminSubject
-    )
-    setAdmins((current) => [...current, { type, id, name: candidate?.name ?? id }])
-    setNewAdminSubject("")
+    setAdmins((current) => [
+      ...current,
+      { type: newAdminSubject.type, id: newAdminSubject.id, name: newAdminSubject.name },
+    ])
+    setNewAdminSubject(null)
   }
 
   const handleSave = async () => {
@@ -301,7 +370,7 @@ function AccessSettingsForm({ page, onClose }: { page: Page; onClose: () => void
           <ul className="flex flex-col gap-2">
             {admins.map((admin) => (
               <li
-                key={subjectKey(admin.type, admin.id)}
+                key={pageSubjectKey(admin.type, admin.id)}
                 className="flex items-center gap-2"
               >
                 <span className="min-w-0 flex-1 truncate text-sm">
@@ -329,46 +398,12 @@ function AccessSettingsForm({ page, onClose }: { page: Page; onClose: () => void
             ))}
           </ul>
           <div className="flex items-center gap-2">
-            <Select
+            <SubjectPicker
+              candidates={subjectCandidates}
               value={newAdminSubject}
-              onValueChange={(value) => setNewAdminSubject(value ?? "")}
-            >
-              <SelectTrigger
-                size="sm"
-                className="min-w-0 flex-1"
-                aria-label={t("accessSettings.addAdminLabel")}
-              >
-                <SelectValue placeholder={t("accessSettings.subject")} />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  <SelectLabel>{t("accessSettings.users")}</SelectLabel>
-                  {subjectCandidates
-                    .filter((candidate) => candidate.type === "user")
-                    .map((candidate) => (
-                      <SelectItem
-                        key={subjectKey(candidate.type, candidate.id)}
-                        value={subjectKey(candidate.type, candidate.id)}
-                      >
-                        {candidate.name}
-                      </SelectItem>
-                    ))}
-                </SelectGroup>
-                <SelectGroup>
-                  <SelectLabel>{t("accessSettings.roles")}</SelectLabel>
-                  {subjectCandidates
-                    .filter((candidate) => candidate.type === "role")
-                    .map((candidate) => (
-                      <SelectItem
-                        key={subjectKey(candidate.type, candidate.id)}
-                        value={subjectKey(candidate.type, candidate.id)}
-                      >
-                        {candidate.name}
-                      </SelectItem>
-                    ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
+              onSelect={(subject) => setNewAdminSubject(subject)}
+              ariaLabel={t("accessSettings.addAdminLabel")}
+            />
             <Button
               type="button"
               size="sm"
@@ -393,7 +428,7 @@ function AccessSettingsForm({ page, onClose }: { page: Page; onClose: () => void
               <ul className="flex flex-col gap-2">
                 {permissions.map((permission) => (
                   <li
-                    key={subjectKey(permission.type, permission.id)}
+                    key={pageSubjectKey(permission.type, permission.id)}
                     className="flex items-center gap-2"
                   >
                     <span className="min-w-0 flex-1 truncate text-sm">
@@ -441,46 +476,12 @@ function AccessSettingsForm({ page, onClose }: { page: Page; onClose: () => void
             )}
 
             <div className="flex items-center gap-2">
-              <Select
+              <SubjectPicker
+                candidates={subjectCandidates}
                 value={newSubject}
-                onValueChange={(value) => setNewSubject(value ?? "")}
-              >
-                <SelectTrigger
-                  size="sm"
-                  className="min-w-0 flex-1"
-                  aria-label={t("accessSettings.subject")}
-                >
-                  <SelectValue placeholder={t("accessSettings.subject")} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    <SelectLabel>{t("accessSettings.users")}</SelectLabel>
-                    {subjectCandidates
-                      .filter((candidate) => candidate.type === "user")
-                      .map((candidate) => (
-                        <SelectItem
-                          key={subjectKey(candidate.type, candidate.id)}
-                          value={subjectKey(candidate.type, candidate.id)}
-                        >
-                          {candidate.name}
-                        </SelectItem>
-                      ))}
-                  </SelectGroup>
-                  <SelectGroup>
-                    <SelectLabel>{t("accessSettings.roles")}</SelectLabel>
-                    {subjectCandidates
-                      .filter((candidate) => candidate.type === "role")
-                      .map((candidate) => (
-                        <SelectItem
-                          key={subjectKey(candidate.type, candidate.id)}
-                          value={subjectKey(candidate.type, candidate.id)}
-                        >
-                          {candidate.name}
-                        </SelectItem>
-                      ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
+                onSelect={(subject) => setNewSubject(subject)}
+                ariaLabel={t("accessSettings.subject")}
+              />
               <Select
                 value={newLevel}
                 onValueChange={(value) => {
