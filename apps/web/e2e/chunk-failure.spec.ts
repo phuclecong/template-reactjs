@@ -18,7 +18,7 @@ const SESSION = JSON.stringify({
   token: "e2e-chunk-failure-token",
   user: {
     id: "usr_admin",
-    name: "Ada Admin",
+    name: "John Doe Admin",
     email: "admin@example.com",
     roleId: "rol_admin",
     role: { id: "rol_admin", title: "Administrator", status: "active" },

@@ -54,7 +54,7 @@ describe("perf login step", () => {
     )
     expect(session.user).toEqual({
       id: "usr_admin",
-      name: "Ada Admin",
+      name: "John Doe Admin",
       email: "admin@example.com",
       roleId: "rol_admin",
       role: {

@@ -26,7 +26,7 @@ test("opens the profile from the sidebar footer and shows the authenticated iden
   ).toBeVisible()
 
   // The prefilled identity comes from GET /users/me, not just the session.
-  await expect(main.getByLabel("Name")).toHaveValue("Mia Member")
+  await expect(main.getByLabel("Name")).toHaveValue("Alice Member")
   await expect(main.getByText("member@example.com")).toBeVisible()
   await expect(main.getByText("Member", { exact: true })).toBeVisible()
 
@@ -52,11 +52,11 @@ test("edits the name, updates the sidebar footer without reload, and persists", 
   const nameInput = main.getByLabel("Name")
   const save = main.getByRole("button", { name: "Save changes" })
 
-  await expect(nameInput).toHaveValue("Mia Member")
+  await expect(nameInput).toHaveValue("Alice Member")
   await expect(save).toBeDisabled()
 
   // Same name with surrounding whitespace trims to the baseline: still a no-op.
-  await nameInput.fill("  Mia Member  ")
+  await nameInput.fill("  Alice Member  ")
   await expect(save).toBeDisabled()
 
   // A real change enables Save.

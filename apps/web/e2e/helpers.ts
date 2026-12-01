@@ -230,6 +230,69 @@ export async function loginToTasks(
 }
 
 /**
+ * Create extra Roles through the mock API so a list has enough rows to
+ * paginate or virtualize. `login` must have run first: the mock worker is
+ * serving requests and the administrator's access token is in sessionStorage.
+ * Each Role's deterministic title lets a test filter to just these rows.
+ */
+export async function seedRoles(
+  page: Page,
+  count: number,
+  status: "active" | "inactive" = "active"
+): Promise<void> {
+  await page.evaluate(
+    async ({ total, roleStatus }) => {
+      const raw = sessionStorage.getItem("auth.session")
+      const token =
+        raw === null
+          ? null
+          : ((JSON.parse(raw) as { token?: string }).token ?? null)
+      const headers = {
+        "content-type": "application/json",
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+      }
+
+      // A fetch made immediately after a full-page navigation can escape
+      // before the mock worker is controlling the document, in which case the
+      // dev server answers with its SPA fallback. Probe until a real JSON
+      // response proves the worker is serving the request.
+      let workerReady = false
+      for (let attempt = 0; attempt < 50; attempt += 1) {
+        const probe = await fetch("/api/roles", { headers })
+        const contentType = probe.headers.get("content-type") ?? ""
+        if (probe.status !== 404 && contentType.includes("application/json")) {
+          workerReady = true
+          break
+        }
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      }
+      if (!workerReady) {
+        throw new Error("The mock worker did not start serving role requests.")
+      }
+
+      for (let index = 1; index <= total; index += 1) {
+        const suffix = String(index).padStart(2, "0")
+        const response = await fetch("/api/roles", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            title: `Load Role ${suffix}`,
+            description: `Load description ${suffix}`,
+            status: roleStatus,
+          }),
+        })
+        if (!response.ok) {
+          throw new Error(
+            `Failed to create Load Role ${suffix}: ${response.status}`
+          )
+        }
+      }
+    },
+    { total: count, roleStatus: status }
+  )
+}
+
+/**
  * Find the first structured event the observability sink logged to the browser
  * console. The sink writes one JSON object per console call.
  */

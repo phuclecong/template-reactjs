@@ -26,35 +26,36 @@ test("admin assigns a Role by identity and deletes a user", async ({
   await openUsers(page)
 
   // Both seeded users render with their Role titles.
-  await expect(page.getByRole("cell", { name: "Ada Admin" })).toBeVisible()
-  await expect(page.getByRole("cell", { name: "Mia Member" })).toBeVisible()
-  await expect(page.getByLabel("Role for Ada Admin")).toContainText(
+  await expect(page.getByRole("cell", { name: "John Doe Admin" })).toBeVisible()
+  await expect(page.getByRole("cell", { name: "Alice Member" })).toBeVisible()
+  await expect(page.getByLabel("Role for John Doe Admin")).toContainText(
     "Administrator"
   )
-  await expect(page.getByLabel("Role for Mia Member")).toContainText("Member")
+  await expect(page.getByLabel("Role for Alice Member")).toContainText("Member")
 
   // Inactive Roles are offered by identity but unavailable for assignment.
-  await page.getByLabel("Role for Mia Member").click()
-  await expect(
-    page.getByRole("option", { name: "Demo Role 02" })
-  ).toHaveAttribute("aria-disabled", "true")
+  await page.getByLabel("Role for Alice Member").click()
+  await expect(page.getByRole("option", { name: "Writer" })).toHaveAttribute(
+    "aria-disabled",
+    "true"
+  )
 
-  // Promote Mia Member to Administrator; the trigger reflects the new title.
+  // Promote Alice Member to Administrator; the trigger reflects the new title.
   await page.getByRole("option", { name: "Administrator", exact: true }).click()
   await expect(page.getByText("Role updated")).toBeVisible()
-  await expect(page.getByLabel("Role for Mia Member")).toContainText(
+  await expect(page.getByLabel("Role for Alice Member")).toContainText(
     "Administrator"
   )
 
-  // Delete Mia Member.
-  const miaRow = rowByText(page, "Mia Member")
-  await miaRow.getByRole("button", { name: "Delete" }).click()
+  // Delete Alice Member.
+  const aliceRow = rowByText(page, "Alice Member")
+  await aliceRow.getByRole("button", { name: "Delete" }).click()
   const dialog = page.getByRole("alertdialog")
   await expect(dialog).toBeVisible()
   await dialog.getByRole("button", { name: "Delete" }).click()
 
   await expect(page.getByText("User deleted")).toBeVisible()
-  await expect(page.getByRole("cell", { name: "Mia Member" })).toHaveCount(0)
+  await expect(page.getByRole("cell", { name: "Alice Member" })).toHaveCount(0)
   // The page was smaller than the page size, so the row model itself shrinks;
   // a missing mounted row alone is not proof once rows can virtualize away.
   await expectLogicalRowCount(page, 1)
@@ -81,16 +82,18 @@ test("filters users by Role identity and clears the filter", async ({
   await page.getByRole("option", { name: "Member" }).click()
 
   await expect(page).toHaveURL(/roleId=rol_member/)
-  await expect(page.getByRole("cell", { name: "Mia Member" })).toBeVisible()
-  await expect(page.getByRole("cell", { name: "Ada Admin" })).toHaveCount(0)
+  await expect(page.getByRole("cell", { name: "Alice Member" })).toBeVisible()
+  await expect(page.getByRole("cell", { name: "John Doe Admin" })).toHaveCount(
+    0
+  )
 
   // The single-select combobox does not render a clear control; filters clear
   // through the filter bar's Clear action.
   await page.getByRole("button", { name: "Clear", exact: true }).click()
 
   await expect(page).not.toHaveURL(/roleId=/)
-  await expect(page.getByRole("cell", { name: "Ada Admin" })).toBeVisible()
-  await expect(page.getByRole("cell", { name: "Mia Member" })).toBeVisible()
+  await expect(page.getByRole("cell", { name: "John Doe Admin" })).toBeVisible()
+  await expect(page.getByRole("cell", { name: "Alice Member" })).toBeVisible()
 })
 
 test("filters users by an inactive Role identity", async ({ page }) => {
@@ -102,10 +105,10 @@ test("filters users by an inactive Role identity", async ({ page }) => {
     exact: true,
   })
   await roleInput.click()
-  await roleInput.fill("Demo Role 02")
-  await page.getByRole("option", { name: "Demo Role 02" }).click()
+  await roleInput.fill("Writer")
+  await page.getByRole("option", { name: "Writer" }).click()
 
-  await expect(page).toHaveURL(/roleId=rol_demo_02/)
+  await expect(page).toHaveURL(/roleId=rol_writer/)
   await expect(
     page.getByText("No users match your search or filters.")
   ).toBeVisible()
@@ -118,8 +121,8 @@ test("member sees the users list read-only with Role titles", async ({
   await openUsers(page)
 
   // The list renders for a member, including the Role titles…
-  await expect(page.getByRole("cell", { name: "Ada Admin" })).toBeVisible()
-  await expect(page.getByRole("cell", { name: "Mia Member" })).toBeVisible()
+  await expect(page.getByRole("cell", { name: "John Doe Admin" })).toBeVisible()
+  await expect(page.getByRole("cell", { name: "Alice Member" })).toBeVisible()
   await expect(
     page.getByRole("cell", { name: "Administrator", exact: true })
   ).toBeVisible()
@@ -128,6 +131,6 @@ test("member sees the users list read-only with Role titles", async ({
   ).toBeVisible()
 
   // …but role changes and deletes are hidden.
-  await expect(page.getByLabel("Role for Mia Member")).toHaveCount(0)
+  await expect(page.getByLabel("Role for Alice Member")).toHaveCount(0)
   await expect(page.getByRole("button", { name: "Delete" })).toHaveCount(0)
 })

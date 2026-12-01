@@ -5,6 +5,7 @@ import {
   login,
   rowByText,
   scrollRowIntoView,
+  seedRoles,
   tableRows,
 } from "./helpers"
 
@@ -43,16 +44,14 @@ async function expectDocumentOrder(page: Page, selectors: string[]) {
   await expect
     .poll(() =>
       page.evaluate((values) => {
-        const nodes = values.map((selector) =>
-          document.querySelector(selector)
-        )
+        const nodes = values.map((selector) => document.querySelector(selector))
         if (nodes.some((node) => node === null)) return false
         return nodes.every((node, index) => {
           const next = nodes[index + 1]
           if (!next) return true
           return Boolean(
             node!.compareDocumentPosition(next) &
-              Node.DOCUMENT_POSITION_FOLLOWING
+            Node.DOCUMENT_POSITION_FOLLOWING
           )
         })
       }, selectors)
@@ -85,7 +84,9 @@ test.describe("administrator", () => {
       page.getByRole("columnheader", { name: "Description" })
     ).not.toHaveAttribute("aria-sort", "none")
     await expect(
-      page.getByRole("columnheader", { name: "Description" }).getByRole("button")
+      page
+        .getByRole("columnheader", { name: "Description" })
+        .getByRole("button")
     ).toHaveCount(0)
 
     // The header is a real button, so it is focusable and Enter-operable.
@@ -99,18 +100,16 @@ test.describe("administrator", () => {
     await page.keyboard.press("Enter")
     await expect(titleHeader).toHaveAttribute("aria-sort", "descending")
     await expect(page).toHaveURL(/[?&]order=desc\b/)
-    await expect(tableRows(page).nth(0)).toContainText("Member")
+    await expect(tableRows(page).nth(0)).toContainText("Writer")
   })
 
-  test("filters, selection, row actions, and pagination have accessible names", async ({
+  test("filters, selection, and row actions have accessible names", async ({
     page,
   }) => {
     await loginAsAdmin(page)
 
     // The filter bar is one named group; every control inside it is labelled.
-    await expect(
-      page.getByRole("group", { name: "Filters" })
-    ).toBeVisible()
+    await expect(page.getByRole("group", { name: "Filters" })).toBeVisible()
     await expect(page.getByRole("textbox", { name: "Title" })).toBeVisible()
     await expect(
       page.getByRole("textbox", { name: "Description" })
@@ -128,34 +127,24 @@ test.describe("administrator", () => {
       page.getByRole("checkbox", { name: "Select all roles on this page" })
     ).toBeVisible()
     await expect(rowCheckbox(page, "Member")).toBeVisible()
-    await expect(rowCheckbox(page, "Demo Role 58")).toBeVisible()
+    await expect(rowCheckbox(page, "Writer")).toBeVisible()
 
     // Row actions: System Roles expose Edit only; demo Roles expose both.
     const memberRow = rowByText(page, "Member").first()
-    await expect(
-      memberRow.getByRole("button", { name: "Edit" })
-    ).toBeVisible()
-    await expect(
-      memberRow.getByRole("button", { name: "Delete" })
-    ).toHaveCount(0)
+    await expect(memberRow.getByRole("button", { name: "Edit" })).toBeVisible()
+    await expect(memberRow.getByRole("button", { name: "Delete" })).toHaveCount(
+      0
+    )
 
-    const demoRow = rowByText(page, "Demo Role 58").first()
+    const demoRow = rowByText(page, "Writer").first()
     await expect(demoRow.getByRole("button", { name: "Edit" })).toBeVisible()
     await expect(demoRow.getByRole("button", { name: "Delete" })).toBeVisible()
 
-    // Pagination: the landmark and each control are named, and the current
-    // page is announced.
-    const pagination = page.getByRole("navigation", { name: "Pagination" })
-    await expect(pagination).toBeVisible()
+    // The seed fits on one page, so no pagination landmark renders; the
+    // page-size control stays available.
     await expect(
-      pagination.getByRole("button", { name: "Previous page" })
-    ).toBeVisible()
-    await expect(
-      pagination.getByRole("button", { name: "Next page" })
-    ).toBeVisible()
-    await expect(
-      pagination.getByRole("button", { name: "Page 1" })
-    ).toHaveAttribute("aria-current", "page")
+      page.getByRole("navigation", { name: "Pagination" })
+    ).toHaveCount(0)
     await expect(
       page.getByRole("combobox", { name: "Rows per page" })
     ).toBeVisible()
@@ -165,6 +154,10 @@ test.describe("administrator", () => {
     page,
   }) => {
     await loginAsAdmin(page)
+    // Enough Roles to need a second page; reload so the list refetches.
+    await seedRoles(page, 23)
+    await page.reload()
+    await expect(page.getByRole("table")).toBeVisible()
 
     const pagination = page.getByRole("navigation", { name: "Pagination" })
     const previous = pagination.getByRole("button", { name: "Previous page" })
@@ -220,9 +213,9 @@ test.describe("administrator", () => {
   }) => {
     await loginAsAdmin(page)
 
-    // Demo Role 31 is a non-System Role, so it exposes Delete. It is the last
-    // row on the default page, so bring it into the mounted range first.
-    const row = await scrollRowIntoView(page, rowByText(page, "Demo Role 31"))
+    // Writer is a non-System Role, so it exposes Delete. Bring it into the
+    // mounted range before focusing.
+    const row = await scrollRowIntoView(page, rowByText(page, "Writer"))
     const destroy = row.getByRole("button", { name: "Delete" })
     await destroy.focus()
     await expectFocusedName(page, "Delete")
@@ -231,7 +224,7 @@ test.describe("administrator", () => {
     const dialog = page.getByRole("alertdialog")
     await expect(dialog).toBeVisible()
     await expect(dialog).toContainText("Delete role?")
-    await expect(dialog).toContainText("Demo Role 31")
+    await expect(dialog).toContainText("Writer")
 
     const confirm = dialog.getByRole("button", { name: "Delete" })
     await confirm.focus()
@@ -240,12 +233,11 @@ test.describe("administrator", () => {
 
     await expect(page.getByText("Role deleted")).toBeVisible()
     await expect(dialog).toHaveCount(0)
-    // The page refills from the next page, so the logical total is what proves
-    // the record is gone once rows can virtualize away. Wait for the refetched
+    // The logical total proves the record is gone. Wait for the refetched
     // state before asserting absence so a loading skeleton cannot pass it.
-    await expect(page.getByText("59 roles", { exact: true })).toBeVisible()
-    await expectLogicalRowCount(page, 30)
-    await expect(rowByText(page, "Demo Role 31")).toHaveCount(0)
+    await expect(page.getByText("7 roles", { exact: true })).toBeVisible()
+    await expectLogicalRowCount(page, 7)
+    await expect(rowByText(page, "Writer")).toHaveCount(0)
   })
 
   test("bulk edit and bulk delete are operable end to end from the keyboard", async ({
@@ -253,10 +245,10 @@ test.describe("administrator", () => {
   }) => {
     await loginAsAdmin(page)
 
-    // Select a row with Space; the page-scoped bar appears. Demo Role 31 is
-    // the last row on the page, so mount it before focusing.
-    await scrollRowIntoView(page, rowByText(page, "Demo Role 31"))
-    const select = rowCheckbox(page, "Demo Role 31")
+    // Select a row with Space; the page-scoped bar appears. Writer is a demo
+    // Role, so mount it before focusing.
+    await scrollRowIntoView(page, rowByText(page, "Writer"))
+    const select = rowCheckbox(page, "Writer")
     await select.focus()
     await page.keyboard.press("Space")
     await expect(select).toBeChecked()
@@ -297,7 +289,7 @@ test.describe("administrator", () => {
 
     // Bulk delete is confirmed and executed with the keyboard. The edit
     // refetched and reset the body, so mount the late row again first.
-    await scrollRowIntoView(page, rowByText(page, "Demo Role 31"))
+    await scrollRowIntoView(page, rowByText(page, "Writer"))
     await select.focus()
     await page.keyboard.press("Space")
     await expect(bulkBar(page)).toBeVisible()
@@ -321,12 +313,12 @@ test.describe("administrator", () => {
       page.getByText("Roles deleted: 1", { exact: true })
     ).toBeVisible()
     await expect(bulkBar(page)).toHaveCount(0)
-    await expect(page.getByText("59 roles", { exact: true })).toBeVisible()
-    await expectLogicalRowCount(page, 30)
-    await expect(rowByText(page, "Demo Role 31")).toHaveCount(0)
+    await expect(page.getByText("7 roles", { exact: true })).toBeVisible()
+    await expectLogicalRowCount(page, 7)
+    await expect(rowByText(page, "Writer")).toHaveCount(0)
   })
 
-  test("keyboard order runs bulk bar, filters, headers, row actions, pagination", async ({
+  test("keyboard order runs bulk bar, filters, headers, and row actions", async ({
     page,
   }) => {
     await loginAsAdmin(page)
@@ -350,11 +342,10 @@ test.describe("administrator", () => {
     await tabTo(page, "Select Member")
     await tabTo(page, "Edit")
 
-    // The table (and therefore its row actions) precedes the pagination.
+    // The table follows the filters in document order.
     await expectDocumentOrder(page, [
       '[role="group"][aria-label="Filters"]',
       "table",
-      'nav[aria-label="Pagination"]',
     ])
 
     // Selecting a row reveals the bulk bar in the page header, beside Create,
@@ -367,7 +358,6 @@ test.describe("administrator", () => {
       '[role="region"][aria-label="Bulk actions"]',
       '[role="group"][aria-label="Filters"]',
       "table",
-      'nav[aria-label="Pagination"]',
     ])
 
     await bulkBar(page)
@@ -378,7 +368,7 @@ test.describe("administrator", () => {
 })
 
 test.describe("member", () => {
-  test("sees the same sortable, filterable, paginated list without action controls", async ({
+  test("sees the same sortable, filterable list without action controls", async ({
     page,
   }) => {
     await loginAsMember(page)
@@ -407,14 +397,11 @@ test.describe("member", () => {
       page.getByRole("button", { name: "Updated date" })
     ).toBeVisible()
 
-    const pagination = page.getByRole("navigation", { name: "Pagination" })
-    await expect(pagination).toBeVisible()
+    // The seed fits on one page, so no pagination landmark renders; the
+    // page-size control stays available.
     await expect(
-      pagination.getByRole("button", { name: "Page 1" })
-    ).toHaveAttribute("aria-current", "page")
-    await expect(
-      pagination.getByRole("button", { name: "Previous page" })
-    ).toHaveAttribute("tabindex", "-1")
+      page.getByRole("navigation", { name: "Pagination" })
+    ).toHaveCount(0)
     await expect(
       page.getByRole("combobox", { name: "Rows per page" })
     ).toBeVisible()
@@ -444,13 +431,13 @@ test.describe("member", () => {
 
     const titleFilter = page.getByRole("textbox", { name: "Title" })
     await titleFilter.focus()
-    await page.keyboard.type("demo role 42")
+    await page.keyboard.type("writer")
 
     await expect
       .poll(() => new URL(page.url()).searchParams.get("title"))
-      .toBe("demo role 42")
+      .toBe("writer")
     await expectLogicalRowCount(page, 1)
-    await expect(tableRows(page).nth(0)).toContainText("Demo Role 42")
+    await expect(tableRows(page).nth(0)).toContainText("Writer")
 
     // Filtering never reveals a write or bulk control to a Member.
     await expect(page.getByRole("checkbox")).toHaveCount(0)

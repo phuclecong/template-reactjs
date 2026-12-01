@@ -871,13 +871,13 @@ describe("users", () => {
       id: "usr_inactive_holder",
       name: "Inactive Holder",
       email: "inactive@example.com",
-      roleId: "rol_demo_02",
+      roleId: "rol_writer",
       password: "inactivepass",
       createdAt: "2026-01-01T00:00:00.000Z",
     })
 
     const { accessToken } = await login("admin@example.com", "adminpass")
-    const res = await api("/api/users?roleId=rol_demo_02", {
+    const res = await api("/api/users?roleId=rol_writer", {
       token: accessToken,
     })
     expect(res.status).toBe(200)
@@ -889,10 +889,10 @@ describe("users", () => {
     expect(list).toHaveLength(1)
     expect(list[0]).toMatchObject({
       id: "usr_inactive_holder",
-      roleId: "rol_demo_02",
+      roleId: "rol_writer",
       role: {
-        id: "rol_demo_02",
-        title: "Demo Role 02",
+        id: "rol_writer",
+        title: "Writer",
         status: "inactive",
       },
     })
@@ -972,11 +972,11 @@ describe("users", () => {
 
   it("rejects assigning an inactive role with 400", async () => {
     const { accessToken } = await login("admin@example.com", "adminpass")
-    // Demo Role 02 is seeded inactive.
+    // Writer is seeded inactive.
     const res = await api("/api/users/usr_member/role", {
       method: "PATCH",
       token: accessToken,
-      body: { roleId: "rol_demo_02" },
+      body: { roleId: "rol_writer" },
     })
     expect(res.status).toBe(400)
     expect(((await res.json()) as { code: string }).code).toBe(
@@ -1706,14 +1706,14 @@ describe("roles", () => {
     expect(res.status).toBe(401)
   })
 
-  it("seeds exactly 60 roles, including inactive ones, for an authenticated caller", async () => {
+  it("seeds exactly 8 roles, including inactive ones, for an authenticated caller", async () => {
     const { accessToken } = await login("member@example.com", "memberpass")
     const res = await api("/api/roles", { token: accessToken })
     expect(res.status).toBe(200)
-    expect(res.headers.get("x-total-count")).toBe("60")
+    expect(res.headers.get("x-total-count")).toBe("8")
 
     const list = (await res.json()) as RoleRow[]
-    expect(list).toHaveLength(60)
+    expect(list).toHaveLength(8)
     expect(list.map((role) => role.id)).toEqual(
       expect.arrayContaining(["rol_admin", "rol_member"])
     )
@@ -1734,7 +1734,7 @@ describe("roles", () => {
     }
   })
 
-  it("restores the 60-role seed when the store resets", async () => {
+  it("restores the 8-role seed when the store resets", async () => {
     await roles.create({
       id: "rol_extra",
       title: "Extra Role",
@@ -1743,30 +1743,30 @@ describe("roles", () => {
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
     })
-    expect(roles.all()).toHaveLength(61)
+    expect(roles.all()).toHaveLength(9)
 
     await resetDb()
-    expect(roles.all()).toHaveLength(60)
+    expect(roles.all()).toHaveLength(8)
   })
 
   it("paginates with _start/_end and reports the pre-pagination total", async () => {
     const { accessToken } = await login("admin@example.com", "adminpass")
 
-    const first = await api("/api/roles?_start=0&_end=30", {
+    const first = await api("/api/roles?_start=0&_end=4", {
       token: accessToken,
     })
     expect(first.status).toBe(200)
-    expect(first.headers.get("x-total-count")).toBe("60")
+    expect(first.headers.get("x-total-count")).toBe("8")
     const firstPage = (await first.json()) as RoleRow[]
-    expect(firstPage).toHaveLength(30)
+    expect(firstPage).toHaveLength(4)
 
-    const second = await api("/api/roles?_start=30&_end=60", {
+    const second = await api("/api/roles?_start=4&_end=8", {
       token: accessToken,
     })
     expect(second.status).toBe(200)
-    expect(second.headers.get("x-total-count")).toBe("60")
+    expect(second.headers.get("x-total-count")).toBe("8")
     const secondPage = (await second.json()) as RoleRow[]
-    expect(secondPage).toHaveLength(30)
+    expect(secondPage).toHaveLength(4)
     expect(secondPage.map((role) => role.id)).not.toEqual(
       expect.arrayContaining(firstPage.map((role) => role.id))
     )
@@ -1782,10 +1782,10 @@ describe("roles", () => {
     const ascTitles = ((await asc.json()) as RoleRow[]).map(
       (role) => role.title
     )
-    expect(ascTitles).toHaveLength(60)
+    expect(ascTitles).toHaveLength(8)
     expect(ascTitles).toEqual([...ascTitles].sort((a, b) => a.localeCompare(b)))
     expect(ascTitles[0]).toBe("Administrator")
-    expect(ascTitles.at(-1)).toBe("Member")
+    expect(ascTitles.at(-1)).toBe("Writer")
 
     const desc = await api("/api/roles?_sort=title&_order=desc", {
       token: accessToken,
@@ -1795,7 +1795,7 @@ describe("roles", () => {
       (role) => role.title
     )
     expect(descTitles).toEqual([...ascTitles].reverse())
-    expect(descTitles[0]).toBe("Member")
+    expect(descTitles[0]).toBe("Writer")
     expect(descTitles.at(-1)).toBe("Administrator")
   })
 
@@ -1807,7 +1807,7 @@ describe("roles", () => {
     })
     expect(asc.status).toBe(200)
     const ascList = (await asc.json()) as RoleRow[]
-    expect(ascList).toHaveLength(60)
+    expect(ascList).toHaveLength(8)
     const firstInactive = ascList.findIndex(
       (role) => role.status === "inactive"
     )
@@ -1874,22 +1874,22 @@ describe("roles", () => {
   it("filters by a case-insensitive title contains match", async () => {
     const { accessToken } = await login("member@example.com", "memberpass")
 
-    const lower = await api("/api/roles?title_like=demo", {
+    const lower = await api("/api/roles?title_like=er", {
       token: accessToken,
     })
     expect(lower.status).toBe(200)
-    expect(lower.headers.get("x-total-count")).toBe("58")
+    expect(lower.headers.get("x-total-count")).toBe("7")
     const lowerList = (await lower.json()) as RoleRow[]
-    expect(lowerList).toHaveLength(58)
+    expect(lowerList).toHaveLength(7)
     for (const role of lowerList) {
-      expect(role.title.toLowerCase()).toContain("demo")
+      expect(role.title.toLowerCase()).toContain("er")
     }
 
-    const upper = await api("/api/roles?title_like=DEMO%20ROLE%200", {
+    const upper = await api("/api/roles?title_like=MANAGER", {
       token: accessToken,
     })
     expect(upper.status).toBe(200)
-    expect(upper.headers.get("x-total-count")).toBe("9")
+    expect(upper.headers.get("x-total-count")).toBe("1")
 
     const none = await api("/api/roles?title_like=no-such-role", {
       token: accessToken,
@@ -1901,15 +1901,15 @@ describe("roles", () => {
   it("filters by a case-insensitive description contains match", async () => {
     const { accessToken } = await login("member@example.com", "memberpass")
 
-    const res = await api("/api/roles?description_like=DESCRIPTION", {
+    const res = await api("/api/roles?description_like=THE", {
       token: accessToken,
     })
     expect(res.status).toBe(200)
-    expect(res.headers.get("x-total-count")).toBe("43")
+    expect(res.headers.get("x-total-count")).toBe("4")
     const list = (await res.json()) as RoleRow[]
-    expect(list).toHaveLength(43)
+    expect(list).toHaveLength(4)
     for (const role of list) {
-      expect(role.description?.toLowerCase()).toContain("description")
+      expect(role.description?.toLowerCase()).toContain("the")
     }
   })
 
@@ -1917,27 +1917,27 @@ describe("roles", () => {
     const { accessToken } = await login("member@example.com", "memberpass")
 
     const exact = await api(
-      "/api/roles?createdAt_gte=2026-01-10T12:00:00.000Z&createdAt_lte=2026-01-10T12:00:00.000Z",
+      "/api/roles?createdAt_gte=2026-01-07T09:00:00.000Z&createdAt_lte=2026-01-07T09:00:00.000Z",
       { token: accessToken }
     )
     expect(exact.status).toBe(200)
     const exactList = (await exact.json()) as RoleRow[]
-    expect(exactList.map((role) => role.id)).toEqual(["rol_demo_10"])
+    expect(exactList.map((role) => role.id)).toEqual(["rol_developer"])
 
     const range = await api(
-      "/api/roles?createdAt_gte=2026-01-10T12:00:00.000Z&createdAt_lte=2026-01-20T12:00:00.000Z",
+      "/api/roles?createdAt_gte=2026-01-05T09:00:00.000Z&createdAt_lte=2026-01-07T09:00:00.000Z",
       { token: accessToken }
     )
     expect(range.status).toBe(200)
-    expect(range.headers.get("x-total-count")).toBe("11")
+    expect(range.headers.get("x-total-count")).toBe("3")
     const rangeList = (await range.json()) as RoleRow[]
-    expect(rangeList).toHaveLength(11)
+    expect(rangeList).toHaveLength(3)
     for (const role of rangeList) {
       expect(Date.parse(role.createdAt)).toBeGreaterThanOrEqual(
-        Date.parse("2026-01-10T12:00:00.000Z")
+        Date.parse("2026-01-05T09:00:00.000Z")
       )
       expect(Date.parse(role.createdAt)).toBeLessThanOrEqual(
-        Date.parse("2026-01-20T12:00:00.000Z")
+        Date.parse("2026-01-07T09:00:00.000Z")
       )
     }
   })
@@ -1946,19 +1946,19 @@ describe("roles", () => {
     const { accessToken } = await login("member@example.com", "memberpass")
 
     const exact = await api(
-      "/api/roles?updatedAt_gte=2026-03-10T09:30:00.000Z&updatedAt_lte=2026-03-10T09:30:00.000Z",
+      "/api/roles?updatedAt_gte=2026-01-12T09:00:00.000Z&updatedAt_lte=2026-01-12T09:00:00.000Z",
       { token: accessToken }
     )
     expect(exact.status).toBe(200)
     const exactList = (await exact.json()) as RoleRow[]
-    expect(exactList.map((role) => role.id)).toEqual(["rol_demo_10"])
+    expect(exactList.map((role) => role.id)).toEqual(["rol_leader"])
 
     const range = await api(
-      "/api/roles?updatedAt_gte=2026-03-10T09:30:00.000Z&updatedAt_lte=2026-03-20T09:30:00.000Z",
+      "/api/roles?updatedAt_gte=2026-01-11T09:00:00.000Z&updatedAt_lte=2026-01-13T09:00:00.000Z",
       { token: accessToken }
     )
     expect(range.status).toBe(200)
-    expect(range.headers.get("x-total-count")).toBe("11")
+    expect(range.headers.get("x-total-count")).toBe("3")
   })
 
   it("filters by status", async () => {
@@ -1968,7 +1968,7 @@ describe("roles", () => {
       token: accessToken,
     })
     expect(active.status).toBe(200)
-    expect(active.headers.get("x-total-count")).toBe("31")
+    expect(active.headers.get("x-total-count")).toBe("7")
     const activeList = (await active.json()) as RoleRow[]
     for (const role of activeList) expect(role.status).toBe("active")
 
@@ -1976,7 +1976,7 @@ describe("roles", () => {
       token: accessToken,
     })
     expect(inactive.status).toBe(200)
-    expect(inactive.headers.get("x-total-count")).toBe("29")
+    expect(inactive.headers.get("x-total-count")).toBe("1")
     const inactiveList = (await inactive.json()) as RoleRow[]
     for (const role of inactiveList) expect(role.status).toBe("inactive")
 
@@ -1985,35 +1985,35 @@ describe("roles", () => {
       token: accessToken,
     })
     expect(either.status).toBe(200)
-    expect(either.headers.get("x-total-count")).toBe("60")
+    expect(either.headers.get("x-total-count")).toBe("8")
   })
 
   it("ignores an empty status parameter", async () => {
     const { accessToken } = await login("member@example.com", "memberpass")
     const res = await api("/api/roles?status=", { token: accessToken })
     expect(res.status).toBe(200)
-    expect(res.headers.get("x-total-count")).toBe("60")
+    expect(res.headers.get("x-total-count")).toBe("8")
   })
 
   it("combines filters with AND semantics", async () => {
     const { accessToken } = await login("member@example.com", "memberpass")
 
     const titleAndStatus = await api(
-      "/api/roles?title_like=demo&status=inactive",
+      "/api/roles?title_like=er&status=inactive",
       { token: accessToken }
     )
     expect(titleAndStatus.status).toBe(200)
-    expect(titleAndStatus.headers.get("x-total-count")).toBe("29")
+    expect(titleAndStatus.headers.get("x-total-count")).toBe("1")
 
     const dateAndStatus = await api(
-      "/api/roles?createdAt_gte=2026-01-10T12:00:00.000Z&createdAt_lte=2026-01-20T12:00:00.000Z&status=active",
+      "/api/roles?createdAt_gte=2026-01-05T09:00:00.000Z&createdAt_lte=2026-01-07T09:00:00.000Z&status=active",
       { token: accessToken }
     )
     expect(dateAndStatus.status).toBe(200)
-    expect(dateAndStatus.headers.get("x-total-count")).toBe("5")
+    expect(dateAndStatus.headers.get("x-total-count")).toBe("3")
 
     const threeFilters = await api(
-      "/api/roles?title_like=demo%20role%200&description_like=description&status=inactive",
+      "/api/roles?title_like=er&description_like=the&status=active",
       { token: accessToken }
     )
     expect(threeFilters.status).toBe(200)
@@ -2082,20 +2082,20 @@ const roleWrites: RoleWrite[] = [
   { method: "POST", path: "/api/roles", body: { title: "New Role" } },
   {
     method: "PATCH",
-    path: "/api/roles/rol_demo_01",
+    path: "/api/roles/rol_manager",
     body: { description: "Changed" },
   },
   {
     method: "PATCH",
     path: "/api/roles/bulk",
-    body: { ids: ["rol_demo_01"], status: "active" },
+    body: { ids: ["rol_manager"], status: "active" },
   },
   {
     method: "POST",
     path: "/api/roles/bulk-delete",
-    body: { ids: ["rol_demo_01"] },
+    body: { ids: ["rol_manager"] },
   },
-  { method: "DELETE", path: "/api/roles/rol_demo_01" },
+  { method: "DELETE", path: "/api/roles/rol_manager" },
 ]
 
 describe("role writes", () => {
@@ -2130,7 +2130,7 @@ describe("role writes", () => {
       expect(body.code).toBe("forbidden")
     }
     // The rejected writes left every seeded role untouched.
-    expect(roles.all()).toHaveLength(60)
+    expect(roles.all()).toHaveLength(8)
   })
 
   describe("create", () => {
@@ -2295,14 +2295,14 @@ describe("role writes", () => {
   describe("update", () => {
     it("changes only supplied fields and refreshes updatedAt", async () => {
       const { accessToken } = await login("admin@example.com", "adminpass")
-      const beforeRes = await api("/api/roles/rol_demo_01", {
+      const beforeRes = await api("/api/roles/rol_manager", {
         token: accessToken,
       })
       const before = (await beforeRes.json()) as RoleRow
-      expect(before.title).toBe("Demo Role 01")
+      expect(before.title).toBe("Manager")
       expect(before.status).toBe("active")
 
-      const res = await api("/api/roles/rol_demo_01", {
+      const res = await api("/api/roles/rol_manager", {
         method: "PATCH",
         token: accessToken,
         body: { description: "  New description  " },
@@ -2317,7 +2317,7 @@ describe("role writes", () => {
         Date.parse(before.updatedAt)
       )
 
-      const stored = await api("/api/roles/rol_demo_01", {
+      const stored = await api("/api/roles/rol_manager", {
         token: accessToken,
       })
       expect(((await stored.json()) as RoleRow).description).toBe(
@@ -2327,7 +2327,7 @@ describe("role writes", () => {
 
     it("trims a new title and stores a blank description as null", async () => {
       const { accessToken } = await login("admin@example.com", "adminpass")
-      const res = await api("/api/roles/rol_demo_02", {
+      const res = await api("/api/roles/rol_leader", {
         method: "PATCH",
         token: accessToken,
         body: { title: "  Renamed Role  ", description: "   " },
@@ -2340,12 +2340,12 @@ describe("role writes", () => {
 
     it("cannot change the id or createdAt", async () => {
       const { accessToken } = await login("admin@example.com", "adminpass")
-      const beforeRes = await api("/api/roles/rol_demo_03", {
+      const beforeRes = await api("/api/roles/rol_developer", {
         token: accessToken,
       })
       const before = (await beforeRes.json()) as RoleRow
 
-      const res = await api("/api/roles/rol_demo_03", {
+      const res = await api("/api/roles/rol_developer", {
         method: "PATCH",
         token: accessToken,
         body: {
@@ -2356,7 +2356,7 @@ describe("role writes", () => {
       })
       expect(res.status).toBe(200)
       const updated = (await res.json()) as RoleRow
-      expect(updated.id).toBe("rol_demo_03")
+      expect(updated.id).toBe("rol_developer")
       expect(updated.createdAt).toBe(before.createdAt)
     })
 
@@ -2381,7 +2381,7 @@ describe("role writes", () => {
         { description: "d".repeat(501) },
         { status: "archived" },
       ]) {
-        const res = await api("/api/roles/rol_demo_04", {
+        const res = await api("/api/roles/rol_designer", {
           method: "PATCH",
           token: accessToken,
           body,
@@ -2396,14 +2396,14 @@ describe("role writes", () => {
     it("rejects a duplicate title case-insensitively but allows its own title", async () => {
       const { accessToken } = await login("admin@example.com", "adminpass")
 
-      const own = await api("/api/roles/rol_demo_05", {
+      const own = await api("/api/roles/rol_tester", {
         method: "PATCH",
         token: accessToken,
-        body: { title: "demo role 05" },
+        body: { title: "tester" },
       })
       expect(own.status).toBe(200)
 
-      const duplicate = await api("/api/roles/rol_demo_05", {
+      const duplicate = await api("/api/roles/rol_tester", {
         method: "PATCH",
         token: accessToken,
         body: { title: "  ADMINISTRATOR  " },
@@ -2449,15 +2449,15 @@ describe("role writes", () => {
     it("deletes a demo role that no user holds", async () => {
       const { accessToken } = await login("admin@example.com", "adminpass")
 
-      const res = await api("/api/roles/rol_demo_07", {
+      const res = await api("/api/roles/rol_writer", {
         method: "DELETE",
         token: accessToken,
       })
       expect(res.status).toBe(204)
 
-      const gone = await api("/api/roles/rol_demo_07", { token: accessToken })
+      const gone = await api("/api/roles/rol_writer", { token: accessToken })
       expect(gone.status).toBe(404)
-      expect(roles.all()).toHaveLength(59)
+      expect(roles.all()).toHaveLength(7)
     })
 
     it("returns 404 for a missing role", async () => {
@@ -2476,19 +2476,19 @@ describe("role writes", () => {
         id: "usr_holder",
         name: "Role Holder",
         email: "holder@example.com",
-        roleId: "rol_demo_06",
+        roleId: "rol_developer",
         password: "holderpass",
         createdAt: "2026-01-01T00:00:00.000Z",
       })
 
-      const res = await api("/api/roles/rol_demo_06", {
+      const res = await api("/api/roles/rol_developer", {
         method: "DELETE",
         token: accessToken,
       })
       expect(res.status).toBe(409)
       expect(((await res.json()) as { code: string }).code).toBe("referenced")
       expect(
-        roles.findFirst((query) => query.where({ id: "rol_demo_06" }))
+        roles.findFirst((query) => query.where({ id: "rol_developer" }))
       ).toBeDefined()
     })
 
@@ -2504,14 +2504,14 @@ describe("role writes", () => {
           "system_role"
         )
       }
-      expect(roles.all()).toHaveLength(60)
+      expect(roles.all()).toHaveLength(8)
     })
   })
 
   describe("bulk update", () => {
     it("updates only the supplied fields on each role and refreshes updatedAt", async () => {
       const { accessToken } = await login("admin@example.com", "adminpass")
-      const beforeRes = await api("/api/roles/rol_demo_01", {
+      const beforeRes = await api("/api/roles/rol_manager", {
         token: accessToken,
       })
       const before = (await beforeRes.json()) as RoleRow
@@ -2520,7 +2520,7 @@ describe("role writes", () => {
         method: "PATCH",
         token: accessToken,
         body: {
-          ids: ["rol_demo_01", "rol_demo_02"],
+          ids: ["rol_manager", "rol_leader"],
           description: "  Bulk description  ",
           status: "inactive",
         },
@@ -2533,7 +2533,7 @@ describe("role writes", () => {
       expect(result).toEqual({ updated: 2, failed: [] })
 
       const one = (await (
-        await api("/api/roles/rol_demo_01", { token: accessToken })
+        await api("/api/roles/rol_manager", { token: accessToken })
       ).json()) as RoleRow
       expect(one.title).toBe(before.title)
       expect(one.description).toBe("Bulk description")
@@ -2546,7 +2546,7 @@ describe("role writes", () => {
 
     it("clears a description with null without touching status", async () => {
       const { accessToken } = await login("admin@example.com", "adminpass")
-      const beforeRes = await api("/api/roles/rol_demo_03", {
+      const beforeRes = await api("/api/roles/rol_developer", {
         token: accessToken,
       })
       const before = (await beforeRes.json()) as RoleRow
@@ -2555,7 +2555,7 @@ describe("role writes", () => {
       const res = await api("/api/roles/bulk", {
         method: "PATCH",
         token: accessToken,
-        body: { ids: ["rol_demo_03"], description: null },
+        body: { ids: ["rol_developer"], description: null },
       })
       expect(res.status).toBe(200)
       expect((await res.json()) as unknown).toEqual({
@@ -2564,7 +2564,7 @@ describe("role writes", () => {
       })
 
       const after = (await (
-        await api("/api/roles/rol_demo_03", { token: accessToken })
+        await api("/api/roles/rol_developer", { token: accessToken })
       ).json()) as RoleRow
       expect(after.description).toBeNull()
       expect(after.status).toBe(before.status)
@@ -2576,7 +2576,7 @@ describe("role writes", () => {
         method: "PATCH",
         token: accessToken,
         body: {
-          ids: ["rol_demo_01", "rol_missing", "rol_admin"],
+          ids: ["rol_manager", "rol_missing", "rol_admin"],
           status: "inactive",
         },
       })
@@ -2590,7 +2590,7 @@ describe("role writes", () => {
       })
 
       const updated = (await (
-        await api("/api/roles/rol_demo_01", { token: accessToken })
+        await api("/api/roles/rol_manager", { token: accessToken })
       ).json()) as RoleRow
       expect(updated.status).toBe("inactive")
       const system = (await (
@@ -2605,7 +2605,7 @@ describe("role writes", () => {
         method: "PATCH",
         token: accessToken,
         body: {
-          ids: ["rol_demo_01", "rol_missing"],
+          ids: ["rol_manager", "rol_missing"],
           description: "d".repeat(501),
         },
       })
@@ -2613,7 +2613,7 @@ describe("role writes", () => {
       expect((await res.json()) as unknown).toEqual({
         updated: 0,
         failed: [
-          { id: "rol_demo_01", reason: "validation" },
+          { id: "rol_manager", reason: "validation" },
           { id: "rol_missing", reason: "not_found" },
         ],
       })
@@ -2638,12 +2638,12 @@ describe("role writes", () => {
       for (const body of [
         {},
         { ids: [] },
-        { ids: "rol_demo_01", status: "active" },
+        { ids: "rol_manager", status: "active" },
         { ids: [1], status: "active" },
-        { ids: ["rol_demo_01"] },
-        { ids: ["rol_demo_01"], title: "Renamed" },
-        { ids: ["rol_demo_01"], status: "archived" },
-        { ids: ["rol_demo_01"], description: 42 },
+        { ids: ["rol_manager"] },
+        { ids: ["rol_manager"], title: "Renamed" },
+        { ids: ["rol_manager"], status: "archived" },
+        { ids: ["rol_manager"], description: 42 },
       ]) {
         const res = await api("/api/roles/bulk", {
           method: "PATCH",
@@ -2655,7 +2655,7 @@ describe("role writes", () => {
           "invalid_request"
         )
       }
-      expect(roles.all()).toHaveLength(60)
+      expect(roles.all()).toHaveLength(8)
     })
   })
 
@@ -2665,15 +2665,15 @@ describe("role writes", () => {
       const res = await api("/api/roles/bulk-delete", {
         method: "POST",
         token: accessToken,
-        body: { ids: ["rol_demo_08", "rol_demo_09"] },
+        body: { ids: ["rol_developer", "rol_designer"] },
       })
       expect(res.status).toBe(200)
       expect((await res.json()) as unknown).toEqual({
         deleted: 2,
         failed: [],
       })
-      expect(roles.all()).toHaveLength(58)
-      for (const id of ["rol_demo_08", "rol_demo_09"]) {
+      expect(roles.all()).toHaveLength(6)
+      for (const id of ["rol_developer", "rol_designer"]) {
         const gone = await api(`/api/roles/${id}`, { token: accessToken })
         expect(gone.status).toBe(404)
       }
@@ -2685,7 +2685,7 @@ describe("role writes", () => {
         id: "usr_holder",
         name: "Role Holder",
         email: "holder@example.com",
-        roleId: "rol_demo_11",
+        roleId: "rol_leader",
         password: "holderpass",
         createdAt: "2026-01-01T00:00:00.000Z",
       })
@@ -2694,7 +2694,7 @@ describe("role writes", () => {
         method: "POST",
         token: accessToken,
         body: {
-          ids: ["rol_demo_10", "rol_missing", "rol_admin", "rol_demo_11"],
+          ids: ["rol_manager", "rol_missing", "rol_admin", "rol_leader"],
         },
       })
       expect(res.status).toBe(200)
@@ -2703,14 +2703,14 @@ describe("role writes", () => {
         failed: [
           { id: "rol_missing", reason: "not_found" },
           { id: "rol_admin", reason: "system_role" },
-          { id: "rol_demo_11", reason: "referenced" },
+          { id: "rol_leader", reason: "referenced" },
         ],
       })
       expect(
-        roles.findFirst((query) => query.where({ id: "rol_demo_10" }))
+        roles.findFirst((query) => query.where({ id: "rol_manager" }))
       ).toBeUndefined()
       expect(
-        roles.findFirst((query) => query.where({ id: "rol_demo_11" }))
+        roles.findFirst((query) => query.where({ id: "rol_leader" }))
       ).toBeDefined()
       expect(
         roles.findFirst((query) => query.where({ id: "rol_admin" }))
@@ -2722,7 +2722,7 @@ describe("role writes", () => {
       for (const body of [
         {},
         { ids: [] },
-        { ids: "rol_demo_01" },
+        { ids: "rol_manager" },
         { ids: [1] },
       ]) {
         const res = await api("/api/roles/bulk-delete", {
@@ -2732,7 +2732,7 @@ describe("role writes", () => {
         })
         expect([body, res.status]).toEqual([body, 400])
       }
-      expect(roles.all()).toHaveLength(60)
+      expect(roles.all()).toHaveLength(8)
     })
   })
 })
@@ -3295,7 +3295,7 @@ describe("current user profile", () => {
     }
     expect(profile).toMatchObject({
       id: "usr_member",
-      name: "Mia Member",
+      name: "Alice Member",
       email: "member@example.com",
       roleId: "rol_member",
       role: { id: "rol_member", title: "Member", status: "active" },

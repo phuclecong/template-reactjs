@@ -45,7 +45,7 @@ const {
 const TOKEN_CLAIMS = { sub: "usr_admin", roleId: adminRoleId, type: "access" }
 const SEEDED_ADMIN = {
   id: "usr_admin",
-  name: "Ada Admin",
+  name: "John Doe Admin",
   email: "admin@example.com",
   roleId: adminRoleId,
   role: { id: adminRoleId, title: "Administrator", status: "active" },

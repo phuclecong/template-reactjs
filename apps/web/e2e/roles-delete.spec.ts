@@ -55,20 +55,20 @@ test("admin deletes a role after confirming its title, refreshes, and emits role
   await login(page, "admin@example.com", "adminpass")
   await openRoles(page)
 
-  const row = await filterByTitle(page, "Demo Role 07")
+  const row = await filterByTitle(page, "Writer")
   await row.getByRole("button", { name: "Delete" }).click()
 
   // The confirmation names the Role being deleted.
   const dialog = page.getByRole("alertdialog")
   await expect(dialog).toBeVisible()
   await expect(dialog).toContainText("Delete role?")
-  await expect(dialog).toContainText("Demo Role 07")
+  await expect(dialog).toContainText("Writer")
   await expect(dialog).toContainText("cannot be undone")
 
   const deleteRequest = page.waitForRequest(
     (request) =>
       request.method() === "DELETE" &&
-      new URL(request.url()).pathname.endsWith("/api/roles/rol_demo_07")
+      new URL(request.url()).pathname.endsWith("/api/roles/rol_writer")
   )
   await dialog.getByRole("button", { name: "Delete" }).click()
   await deleteRequest
@@ -76,7 +76,7 @@ test("admin deletes a role after confirming its title, refreshes, and emits role
   // Success feedback and a refreshed list without the deleted row.
   await expect(page.getByText("Role deleted")).toBeVisible()
   await expect(dialog).toHaveCount(0)
-  await expect(rowByText(page, "Demo Role 07")).toHaveCount(0)
+  await expect(rowByText(page, "Writer")).toHaveCount(0)
   // The filtered result is now empty: the logical page count is zero, so the
   // shell shows the empty state instead of a table. A missing mounted row
   // alone would not prove deletion once rows can virtualize away.
@@ -86,9 +86,9 @@ test("admin deletes a role after confirming its title, refreshes, and emits role
   // The event carries only the Role id, never the Role title.
   await expect
     .poll(async () => (await findEvent(messages, "role.deleted"))?.data)
-    .toEqual({ roleId: "rol_demo_07" })
+    .toEqual({ roleId: "rol_writer" })
   const entry = await findEvent(messages, "role.deleted")
-  expect(JSON.stringify(entry)).not.toContain("Demo Role 07")
+  expect(JSON.stringify(entry)).not.toContain("Writer")
 })
 
 test("a role held by a user cannot be deleted: clear error, row remains", async ({
@@ -96,16 +96,16 @@ test("a role held by a user cannot be deleted: clear error, row remains", async 
 }) => {
   await login(page, "admin@example.com", "adminpass")
 
-  // Give Mia Member an active demo Role so the server rejects deleting it.
+  // Give Alice Member an active demo Role so the server rejects deleting it.
   await page.getByRole("link", { name: "Users" }).click()
   await expect(page).toHaveURL(/\/users$/)
   await expect(page.getByRole("table")).toBeVisible()
-  await page.getByLabel("Role for Mia Member").click()
-  await page.getByRole("option", { name: "Demo Role 57", exact: true }).click()
+  await page.getByLabel("Role for Alice Member").click()
+  await page.getByRole("option", { name: "Developer", exact: true }).click()
   await expect(page.getByText("Role updated")).toBeVisible()
 
   await openRoles(page)
-  const row = await filterByTitle(page, "Demo Role 57")
+  const row = await filterByTitle(page, "Developer")
   await row.getByRole("button", { name: "Delete" }).click()
 
   const dialog = page.getByRole("alertdialog")
@@ -118,7 +118,7 @@ test("a role held by a user cannot be deleted: clear error, row remains", async 
     page.getByText("This role is assigned to a user and cannot be deleted.")
   ).toBeVisible()
   await expect(dialog).toHaveCount(0)
-  await expect(rowByText(page, "Demo Role 57")).toBeVisible()
+  await expect(rowByText(page, "Developer")).toBeVisible()
   // The failed delete leaves the logical row model unchanged.
   await expectLogicalRowCount(page, 1)
 })
@@ -137,7 +137,7 @@ test("System Roles keep Edit but hide Delete; demo roles offer it", async ({
   }
 
   // Demo Roles are deletable from the same actions column.
-  const demoRow = rowByText(page, "Demo Role 58")
+  const demoRow = rowByText(page, "Writer")
   await expect(demoRow.getByRole("button", { name: "Edit" })).toBeVisible()
   await expect(demoRow.getByRole("button", { name: "Delete" })).toBeVisible()
 })
