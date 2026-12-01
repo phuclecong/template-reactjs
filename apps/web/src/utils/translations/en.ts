@@ -49,6 +49,16 @@ export const en = {
       "Your password has been reset. Sign in with your new password.",
     failed: "Sign in failed.",
   },
+  google: {
+    continue: "Continue with Google",
+    continueDemo: "Continue with Google (demo)",
+    failed: "Google sign-in failed. Please try again.",
+    loadFailed:
+      "Google sign-in could not load. You can still sign in with your password.",
+    emailTaken:
+      "This email already has an account. Sign in with your password instead.",
+    or: "or",
+  },
   forgotPassword: {
     title: "Forgot password?",
     description:
@@ -452,6 +462,10 @@ export const en = {
     saveSuccess: "Profile updated",
     saveFailed: "Failed to update profile",
     nameMax: "Name must be at most 100 characters.",
+    googleOnly: {
+      title: "You sign in with Google",
+      body: "This account has no password. Use Forgot password to set one; after that you can sign in with Google or with your password.",
+    },
     password: {
       title: "Change password",
       current: "Current password",

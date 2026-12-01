@@ -34,6 +34,8 @@ export interface PublicUser {
   email: string
   roleId: string
   role: RoleSummary
+  /** Whether the User has a password; false for a Google-only User. */
+  hasPassword: boolean
   createdAt: string
   updatedAt: string
   createdBy: string | null
@@ -63,6 +65,9 @@ export function toPublicUser(user: UserEntity): PublicUser {
       : // The seed and registration paths guarantee the Role exists; the
         // fallback keeps an unknown reference from turning a read into a 500.
         { id: user.roleId, title: user.roleId, status: "active" },
+    // Server-derived: a Google-only User has no stored password. This is the
+    // client's signal for whether password change can succeed.
+    hasPassword: user.password != null,
     createdAt: user.createdAt,
     // The contract requires these fields on every User response; legacy and
     // seeded records predate them, so fall back rather than weaken the shape.
@@ -177,13 +182,138 @@ export async function loginUser(
   const user = users.findFirst((query) =>
     query.where({ email: normalizedEmail })
   )
-  if (!user || user.password !== password) {
+  // A Google-only User has no stored password, so no supplied value — not even
+  // an empty string — can match. Checking null explicitly keeps that intent.
+  if (!user || user.password == null || user.password !== password) {
     return error("invalid_credentials", "Incorrect email or password.", 401)
   }
   return { status: 200, body: authResponse(user) }
 }
 
 const emailSchema = z.email()
+
+const MOCK_GOOGLE_PREFIX = "mock.google."
+
+/** Decodes a base64url string the way `auth.ts` encodes its mock tokens. */
+function decodeBase64Url(input: string): string | null {
+  try {
+    const normalized = input.replace(/-/g, "+").replace(/_/g, "/")
+    const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "=")
+    const binary = atob(padded)
+    const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0))
+    return new TextDecoder().decode(bytes)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Reads the claim payload from a Google ID token, or null when it cannot be
+ * decoded. The mock accepts either the demo's `mock.google.<base64url JSON>`
+ * credential or a real three-segment GIS JWT (whose middle segment carries the
+ * claims). The prefix is checked first because splitting `mock.google.<json>`
+ * on dots would otherwise mistake the literal `google` for the payload.
+ */
+function decodeGoogleClaims(idToken: string): Record<string, unknown> | null {
+  let encoded: string
+  if (idToken.startsWith(MOCK_GOOGLE_PREFIX)) {
+    encoded = idToken.slice(MOCK_GOOGLE_PREFIX.length)
+  } else {
+    const parts = idToken.split(".")
+    if (parts.length !== 3) return null
+    encoded = parts[1] ?? ""
+  }
+  if (encoded === "") return null
+
+  const decoded = decodeBase64Url(encoded)
+  if (decoded === null) return null
+  try {
+    const value: unknown = JSON.parse(decoded)
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+      return null
+    }
+    return value as Record<string, unknown>
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Exchanges a Google ID token for a session (ADR-0025). This mock decodes the
+ * claims but deliberately does not verify the signature, `aud`, or `iss`: it
+ * runs in the browser and is not a security boundary. The contract is the
+ * authority for the FastAPI verification requirements.
+ *
+ * A returning identity is matched by its Google subject, so an edited name and
+ * an Administrator-assigned Role survive later sign-ins. When no subject
+ * matches but the verified email belongs to a live password User, the request
+ * is refused with `email_taken` — password accounts are never auto-linked.
+ * Otherwise the first sign-in provisions a passwordless Member.
+ */
+export async function googleLogin(idToken: unknown): Promise<ServiceResult> {
+  if (typeof idToken !== "string" || idToken === "") {
+    return error("invalid_request", "idToken is required.", 400)
+  }
+
+  const invalid = () =>
+    error(
+      "invalid_google_token",
+      "The Google ID token is invalid or has expired.",
+      401
+    )
+
+  const claims = decodeGoogleClaims(idToken)
+  if (!claims) return invalid()
+
+  const { sub, email, name, email_verified: emailVerified, exp } = claims
+  if (
+    typeof sub !== "string" ||
+    sub.trim() === "" ||
+    typeof email !== "string" ||
+    email.trim() === "" ||
+    typeof name !== "string" ||
+    name.trim() === "" ||
+    emailVerified !== true
+  ) {
+    return invalid()
+  }
+
+  const normalizedEmail = email.trim().toLowerCase()
+  if (!emailSchema.safeParse(normalizedEmail).success) return invalid()
+
+  // `exp` is an optional ID-token claim measured in seconds since the epoch.
+  // An absent claim is accepted for the demo credential; a present but
+  // malformed or past value is rejected along with every other decode failure.
+  if (exp !== undefined) {
+    if (typeof exp !== "number" || !Number.isFinite(exp)) return invalid()
+    if (exp <= Date.now() / 1000) return invalid()
+  }
+
+  const returning = users.findFirst((query) => query.where({ googleSub: sub }))
+  if (returning) return { status: 200, body: authResponse(returning) }
+
+  const emailOwner = users.findFirst((query) =>
+    query.where({ email: normalizedEmail })
+  )
+  if (emailOwner) {
+    return error(
+      "email_taken",
+      "An account with this email already exists. Sign in with your password instead.",
+      409
+    )
+  }
+
+  const user = await users.create({
+    id: `usr_${crypto.randomUUID()}`,
+    name,
+    email: normalizedEmail,
+    roleId: MEMBER_ROLE_ID,
+    password: null,
+    googleSub: sub,
+    createdAt: new Date().toISOString(),
+  })
+  return { status: 200, body: authResponse(user) }
+}
 
 /**
  * Records a pending Reset token for any well-formed address (ADR-0024).
@@ -278,6 +408,8 @@ export async function resetPassword(
 
   await users.update(user, {
     data(draft) {
+      // A Google-only User has a null password; this reset is the documented
+      // path to set a first one. It works the same for an existing password.
       draft.password = newPassword
       // Bumping the version revokes every access and refresh token issued
       // before this reset (ADR-0024).

@@ -14,7 +14,12 @@ export default defineConfig({
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
     // Tests drive Live updates through their own mutation, so the mock
-    // activity simulator must not race them.
-    env: { VITE_MOCK_LIVE_ACTIVITY: "false" },
+    // activity simulator must not race them. An empty client ID keeps the
+    // suite on the demo Google path even when a developer has a real client ID
+    // in a local `.env`.
+    env: {
+      VITE_MOCK_LIVE_ACTIVITY: "false",
+      VITE_GOOGLE_CLIENT_ID: "",
+    },
   },
 })

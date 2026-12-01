@@ -46,7 +46,13 @@ export const userRecordSchema = z.object({
   email: z.string().email(),
   /** The identity of the Role the User holds; every User holds exactly one. */
   roleId: z.string(),
-  password: z.string(),
+  // Null for a Google-only User provisioned by Google sign-in. A Password
+  // reset can set a first password later; legacy records always have one.
+  password: z.string().nullable(),
+  // The Google subject for a Federated identity. Stored only: it is never
+  // exposed by any public projection. Optional so legacy/seeded records stay
+  // valid.
+  googleSub: z.string().nullable().optional(),
   // Optional while stored so seeded/legacy records stay valid; reads treat an
   // absent version as zero. A Password reset bumps it to revoke old sessions.
   passwordVersion: z.number().optional(),

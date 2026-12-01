@@ -98,14 +98,41 @@ short-lived stream token.
 
 ## Auth
 
-Client-side auth (ADR-0003): login/register call the auth transport and hold the
-access token in memory — never `localStorage`. There is no server, so there is
-no httpOnly cookie; reloading the app drops the token and sends the user back to
-`/login`.
+Client-side auth (ADR-0003): the auth forms call the auth transport
+(`utils/auth-client.ts`) and the provider holds the access token in memory —
+never `localStorage`. There is no server, so there is no httpOnly cookie. The
+session is mirrored to `sessionStorage` (not `localStorage`), so a reload keeps
+the user signed in while closing the tab ends the session.
+
+Password login and Google sign-in share one success path:
 
 - **`src/providers/auth-provider.ts`** calls `utils/auth-client.ts` and holds the
-  token/user in memory.
+  token/user in memory. `login` accepts either `{ email, password }` or
+  `{ idToken }`; an ID token calls `googleLogin` (`POST /auth/google`) and
+  persists the session exactly like a password login.
+- **`src/pages/auth/components/google-sign-in-button.tsx`** is the shared Google
+  control rendered by both `LoginForm` and `RegisterForm`; it uses Refine's
+  `useLogin({ idToken })` hook.
 - **`src/routes/protected-route.tsx`** gates navigation.
+
+Google sign-in has three configurations (the full table and Google Cloud setup
+are in [the deployment guide](../../docs/deployment.md#google-sign-in)):
+
+- **Real** — `VITE_GOOGLE_CLIENT_ID` set: the component dynamically imports the
+  Google Identity Services adapter, initializes with the client ID, and renders
+  Google's own button. A script failure surfaces a translated inline error while
+  the password form stays usable. The client ID is public, needs no client
+  secret, and the app origin must be listed under Google's authorized JavaScript
+  origins. See [ADR-0025](../../docs/adr/0025-google-sign-in-gis-id-tokens.md).
+- **Demo** — client ID unset and `VITE_API_URL` unset: a "Continue with Google
+  (demo)" button signs in as the fixed in-memory identity `google@example.com`
+  (Grace Google) with no Google Cloud project required.
+- **Hidden** — client ID unset and `VITE_API_URL` set: no Google UI renders, so
+  a real-backend deployment never shows a control that cannot work; a warning is
+  logged in development.
+
+The demo path is gated on a compile-time `VITE_API_URL` read (ADR-0024), so
+real-backend builds contain no demo credential.
 
 ## i18n
 

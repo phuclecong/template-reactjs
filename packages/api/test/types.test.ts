@@ -13,6 +13,7 @@ describe("generated client types", () => {
       roleId: string
       role: { id: string; title: string; status: "active" | "inactive" }
       createdAt: string
+      hasPassword: boolean
     }>()
 
     expectTypeOf<Task>().toHaveProperty("title")

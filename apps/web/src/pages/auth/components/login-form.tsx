@@ -8,6 +8,7 @@ import { z } from "zod"
 import { Button } from "@workspace/ui/components/button"
 import { Field, FieldError, FieldLabel } from "@workspace/ui/components/field"
 import { Input } from "@workspace/ui/components/input"
+import { GoogleSignInButton } from "./google-sign-in-button"
 
 export function LoginForm() {
   const { t } = useTranslation()
@@ -70,6 +71,7 @@ export function LoginForm() {
             {t("login.passwordResetSuccess")}
           </p>
         ) : null}
+        <GoogleSignInButton />
         <Controller
           control={form.control}
           name="email"

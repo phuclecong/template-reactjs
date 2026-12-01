@@ -179,7 +179,9 @@ function ProfileDetails({ profile }: { profile: PublicUser }) {
 
 /**
  * The authenticated User's own Profile: an editable name and read-only email
- * and Role, with the independent password section below.
+ * and Role. The password section is gated on the loaded `hasPassword`: a
+ * Google-only User sees an explanation instead of a form that could never
+ * succeed. Nothing password-related renders until the profile read resolves.
  */
 export function ProfileView() {
   const { t } = useTranslation()
@@ -202,11 +204,20 @@ export function ProfileView() {
           </CardContent>
         </Card>
       ) : (
-        <ProfileDetails profile={profile} />
+        <>
+          <ProfileDetails profile={profile} />
+          {profile.hasPassword ? (
+            <ChangePasswordForm />
+          ) : (
+            <section className="flex flex-col gap-2">
+              <h2 className="font-medium">{t("profile.googleOnly.title")}</h2>
+              <p className="text-muted-foreground">
+                {t("profile.googleOnly.body")}
+              </p>
+            </section>
+          )}
+        </>
       )}
-      {/* The password section is independent of the profile read, so it still
-          works while the read loads or when GET /users/me fails. */}
-      <ChangePasswordForm />
     </main>
   )
 }

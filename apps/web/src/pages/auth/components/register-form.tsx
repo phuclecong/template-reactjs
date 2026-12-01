@@ -8,6 +8,7 @@ import { z } from "zod"
 import { Button } from "@workspace/ui/components/button"
 import { Field, FieldError, FieldLabel } from "@workspace/ui/components/field"
 import { Input } from "@workspace/ui/components/input"
+import { GoogleSignInButton } from "./google-sign-in-button"
 
 export function RegisterForm() {
   const { t } = useTranslation()
@@ -63,6 +64,7 @@ export function RegisterForm() {
         className="flex w-full max-w-sm flex-col gap-4 text-sm"
       >
         <h1 className="text-lg font-medium">{t("register.title")}</h1>
+        <GoogleSignInButton />
         <Controller
           control={form.control}
           name="name"
