@@ -720,6 +720,8 @@ paths:
                 $ref: "#/components/schemas/Error"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   /tasks/{id}:
     get:
@@ -1094,6 +1096,8 @@ paths:
                 $ref: "#/components/schemas/DashboardSummary"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   /pages:
     get:

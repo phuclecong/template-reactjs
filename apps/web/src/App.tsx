@@ -1,11 +1,12 @@
 import type { ReactNode } from "react"
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom"
+import { BrowserRouter, Route, Routes } from "react-router-dom"
 
 import { RetryableLazy } from "@/components/retryable-lazy"
 import { ThemeProvider } from "@/components/theme-provider"
 import {
   AuthPageSkeleton,
   DashboardPageSkeleton,
+  PagesPageSkeleton,
   ProfilePageSkeleton,
   SettingsPageSkeleton,
   TablePageSkeleton,
@@ -13,7 +14,7 @@ import {
 import { Providers } from "@/providers"
 import { ProtectedRoute, RedirectIfAuthed } from "@/routes/protected-route"
 import { AppShellLayout } from "@/routes/app-shell-layout"
-import { GovernedPageGuard } from "@/routes/page-guard"
+import { AdminOnlyRoute, GovernedPageGuard, HomeRedirect } from "@/routes/page-guard"
 import { routeLoaders, type RoutePath } from "@/routes/route-loaders"
 
 // Route views are split out of the entry chunk. `routeLoaders` is also used by
@@ -46,9 +47,6 @@ export function App() {
       <ThemeProvider>
         <Providers>
           <Routes>
-            {/* Default entry point; ProtectedRoute bounces unauthenticated
-                visitors on to /login. */}
-            <Route path="/" element={<Navigate to="/dashboard" replace />} />
             <Route element={<RedirectIfAuthed />}>
               <Route
                 path="/login"
@@ -85,6 +83,9 @@ export function App() {
             />
             <Route element={<ProtectedRoute />}>
               <Route element={<AppShellLayout />}>
+                {/* The home rule resolves `/` to Dashboard, the first accessible
+                    Page, or the in-shell No-access page (ADR-0027). */}
+                <Route path="/" element={<HomeRedirect />} />
                 <Route element={<GovernedPageGuard />}>
                   <Route
                     path="/dashboard"
@@ -128,6 +129,17 @@ export function App() {
                       <LazyRoute
                         path="/settings"
                         fallback={<SettingsPageSkeleton />}
+                      />
+                    }
+                  />
+                </Route>
+                <Route element={<AdminOnlyRoute />}>
+                  <Route
+                    path="/pages"
+                    element={
+                      <LazyRoute
+                        path="/pages"
+                        fallback={<PagesPageSkeleton />}
                       />
                     }
                   />

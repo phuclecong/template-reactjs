@@ -1,5 +1,6 @@
 import type { LiveStatus } from "@/providers/live-provider"
 import { useTranslation } from "react-i18next"
+import { AccessSettingsAction } from "@/components/access-settings-dialog"
 
 const LABEL_KEYS = {
   offline: "dashboard.live.offline",
@@ -33,15 +34,18 @@ export function DashboardHeader({ liveStatus }: { liveStatus: LiveStatus }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h1 className="text-lg font-medium">{t("dashboard.title")}</h1>
-      <div
-        role="status"
-        className="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs text-muted-foreground"
-      >
-        <span
-          aria-hidden="true"
-          className={`size-1.5 rounded-full ${DOT_CLASSES[liveStatus]}`}
-        />
-        {label}
+      <div className="flex items-center gap-2">
+        <div
+          role="status"
+          className="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs text-muted-foreground"
+        >
+          <span
+            aria-hidden="true"
+            className={`size-1.5 rounded-full ${DOT_CLASSES[liveStatus]}`}
+          />
+          {label}
+        </div>
+        <AccessSettingsAction pageId="dashboard" />
       </div>
     </div>
   )

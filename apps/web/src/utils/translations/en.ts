@@ -32,6 +32,7 @@ export const en = {
       users: "Users",
       roles: "Roles",
       settings: "Settings",
+      pages: "Pages",
       profile: "Profile",
     },
     section: {
@@ -540,6 +541,19 @@ export const en = {
     bodyGeneric: "You don't have access to this page.",
     goHome: "Go to {{page}}",
     goProfile: "Go to Profile",
+  },
+  pages: {
+    title: "Pages",
+    loading: "Loading pages…",
+    manage: "Manage access",
+    manageAccess: "Manage access for {{page}}",
+    columns: {
+      page: "Page",
+      accessMode: "Access mode",
+      admins: "Page admins",
+      permissions: "Page permissions",
+      actions: "Actions",
+    },
   },
   validation: {
     required: "This field is required.",

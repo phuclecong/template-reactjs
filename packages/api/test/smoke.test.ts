@@ -4937,3 +4937,139 @@ describe("users and roles page access enforcement", () => {
     expect(((await res.json()) as { code: string }).code).toBe("last_page_admin")
   })
 })
+
+describe("dashboard page access enforcement", () => {
+  async function setDashboardAccess(adminToken: string, body: unknown) {
+    const res = await api("/api/pages/dashboard", {
+      method: "PUT",
+      token: adminToken,
+      body,
+    })
+    expect(res.status).toBe(200)
+  }
+
+  it("requires Dashboard view for the summary (401/403, Administrator bypass)", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+    const member = await login("member@example.com", "memberpass")
+
+    // Seeded public: a member can read the summary.
+    expect(
+      (await api("/api/dashboard/summary", { token: member.accessToken })).status
+    ).toBe(200)
+
+    await setDashboardAccess(admin.accessToken, {
+      accessMode: "private",
+      admins: SEEDED_ADMIN,
+      permissions: [],
+    })
+
+    expect(
+      (await api("/api/dashboard/summary", { token: member.accessToken })).status
+    ).toBe(403)
+    expect(
+      (await api("/api/dashboard/summary", { token: admin.accessToken })).status
+    ).toBe(200)
+    expect((await api("/api/dashboard/summary")).status).toBe(401)
+  })
+})
+
+describe("tasks export", () => {
+  async function setTasksAccess(adminToken: string, body: unknown) {
+    const res = await api("/api/pages/tasks", {
+      method: "PUT",
+      token: adminToken,
+      body,
+    })
+    expect(res.status).toBe(200)
+  }
+
+  it("requires Tasks view (401/403, Administrator bypass)", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+    const member = await login("member@example.com", "memberpass")
+
+    // Seeded public: a member can export.
+    expect(
+      (await api("/api/tasks/export", { token: member.accessToken })).status
+    ).toBe(200)
+
+    await setTasksAccess(admin.accessToken, {
+      accessMode: "private",
+      admins: SEEDED_ADMIN,
+      permissions: [],
+    })
+
+    expect(
+      (await api("/api/tasks/export", { token: member.accessToken })).status
+    ).toBe(403)
+    expect(
+      (await api("/api/tasks/export", { token: admin.accessToken })).status
+    ).toBe(200)
+    expect((await api("/api/tasks/export")).status).toBe(401)
+  })
+
+  it("returns the RFC 4180 CSV with header, live assignee emails, and the attachment disposition", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+    await tasks.create({
+      id: "tsk_export_probe",
+      title: 'Export probe, "quoted"',
+      description: "Line one\nLine two",
+      status: "todo",
+      priority: "low",
+      assigneeId: "usr_admin",
+      dueDate: "2026-12-02T10:00:00.000Z",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    })
+    await tasks.create({
+      id: "tsk_export_unassigned",
+      title: "Export probe unassigned",
+      description: null,
+      status: "done",
+      priority: null,
+      assigneeId: null,
+      dueDate: null,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    })
+
+    const res = await api("/api/tasks/export?q=export+probe", {
+      token: admin.accessToken,
+    })
+    expect(res.status).toBe(200)
+    expect(res.headers.get("content-type")).toContain("text/csv")
+    expect(res.headers.get("content-disposition")).toBe(
+      'attachment; filename="tasks.csv"'
+    )
+    expect(res.headers.get("x-total-count")).toBeNull()
+
+    const text = await res.text()
+    const lines = text.split("\r\n")
+    expect(lines[0]).toBe("id,title,description,status,priority,assignee,dueDate")
+    expect(lines).toContain(
+      'tsk_export_probe,"Export probe, ""quoted""","Line one\nLine two",todo,low,admin@example.com,2026-12-02T10:00:00.000Z'
+    )
+    expect(lines).toContain(
+      "tsk_export_unassigned,Export probe unassigned,,done,,,"
+    )
+    expect(text.endsWith("\r\n")).toBe(true)
+  })
+
+  it("returns a header-only file for zero matches", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+    const res = await api("/api/tasks/export?q=no-such-task", {
+      token: admin.accessToken,
+    })
+    expect(res.status).toBe(200)
+
+    const text = await res.text()
+    expect(text).toBe("id,title,description,status,priority,assignee,dueDate\r\n")
+  })
+
+  it("reuses the Task list filter validation for export", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+    expect(
+      (await api("/api/tasks/export?status=nope", { token: admin.accessToken }))
+        .status
+    ).toBe(400)
+  })
+})

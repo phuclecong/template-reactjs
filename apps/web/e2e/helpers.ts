@@ -201,13 +201,30 @@ export function waitForDocumentLoad(page: Page, pathname: RegExp) {
 
 /** Sign in and wait until the dashboard document has loaded. */
 export async function login(page: Page, email: string, password: string) {
+  await loginExpecting(page, email, password, /^\/dashboard$/)
+}
+
+/**
+ * Sign in and wait until the post-login home resolver lands on `pathname`. The
+ * default `login` covers the seeded Administrator and member (both land on
+ * `/dashboard`); use this variant when Page access resolves home elsewhere or
+ * to `/` (the in-shell No-access page).
+ */
+export async function loginExpecting(
+  page: Page,
+  email: string,
+  password: string,
+  pathname: RegExp
+) {
   await page.goto("/login")
   await page.getByLabel("Email").fill(email)
   await page.getByLabel("Password").fill(password)
-  const dashboardLoaded = waitForDocumentLoad(page, /^\/dashboard$/)
+  const loaded = waitForDocumentLoad(page, pathname)
   await page.getByRole("button", { name: "Sign in" }).click()
-  await dashboardLoaded
-  await expect(page).toHaveURL(/\/dashboard$/)
+  await loaded
+  // `waitForDocumentLoad` matched the pathname during the load event; assert the
+  // settled URL with a full-URL predicate so `/` and `/tasks` both stay exact.
+  await page.waitForURL((url) => pathname.test(url.pathname))
 }
 
 /** Open the Tasks list from the sidebar and wait for its table. */

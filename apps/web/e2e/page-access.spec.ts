@@ -3,6 +3,7 @@ import { expect, test, type ConsoleMessage, type Page } from "@playwright/test"
 import {
   findConsoleEvent,
   login,
+  loginExpecting,
   loginToTasks,
   openTasks,
   rowByText,
@@ -260,4 +261,163 @@ test("a Tasks-only viewer still sees assignee names on the Tasks table", async (
     rowByText(page, "Author the OpenAPI contract")
   )
   await expect(contractRow.getByText("John Doe Admin")).toBeVisible()
+})
+
+test("a member lands on the first accessible Page when Dashboard is private", async ({
+  page,
+}) => {
+  await login(page, "admin@example.com", "adminpass")
+  await setPageAccess(page, "dashboard", {
+    accessMode: "private",
+    admins: [{ type: "role", id: "rol_admin" }],
+    permissions: [],
+  })
+  await signOut(page)
+
+  await loginExpecting(page, "member@example.com", "memberpass", /^\/tasks$/)
+
+  // The sidebar header title becomes non-link text when Dashboard is denied.
+  const header = page.locator('[data-sidebar="header"]')
+  await expect(header.getByRole("link", { name: "Dashboard" })).toHaveCount(0)
+  await expect(header.getByText("Dashboard")).toBeVisible()
+
+  // `/` resolves to the first accessible Page.
+  await page.goto("/")
+  await expect(page).toHaveURL(/\/tasks$/)
+})
+
+test("a member with no accessible Pages lands on the in-shell No-access page", async ({
+  page,
+}) => {
+  await login(page, "admin@example.com", "adminpass")
+  for (const id of ["dashboard", "tasks", "users", "roles", "settings"]) {
+    await setPageAccess(page, id, {
+      accessMode: "private",
+      admins: [{ type: "role", id: "rol_admin" }],
+      permissions: [],
+    })
+  }
+  await signOut(page)
+
+  await loginExpecting(page, "member@example.com", "memberpass", /^\/$/)
+
+  await expect(
+    page.getByRole("heading", { name: "Access denied" })
+  ).toBeVisible()
+  await expect(
+    page.getByText("You don't have access to this page.")
+  ).toBeVisible()
+  await expect(page.getByRole("link", { name: "Go to Profile" })).toBeVisible()
+
+  // Both nav sections are empty and therefore hidden.
+  await expect(page.getByText("Manage")).toHaveCount(0)
+  await expect(page.getByText("Preferences")).toHaveCount(0)
+})
+
+test("an Administrator uses the Pages table and a Page admin cannot reach it", async ({
+  page,
+}) => {
+  await login(page, "admin@example.com", "adminpass")
+  await setPageAccess(page, "tasks", {
+    accessMode: "public",
+    admins: [
+      { type: "role", id: "rol_admin" },
+      { type: "user", id: "usr_member" },
+    ],
+    permissions: [],
+  })
+
+  await page.getByRole("link", { name: "Pages" }).click()
+  await expect(page).toHaveURL(/\/pages$/)
+  await expect(page.getByRole("heading", { name: "Pages" })).toBeVisible()
+
+  const table = page.getByRole("table")
+  await expect(table).toBeVisible()
+  for (const label of ["Dashboard", "Tasks", "Users", "Roles", "Settings"]) {
+    await expect(table.getByRole("row", { name: new RegExp(label) })).toBeVisible()
+  }
+  await expect(page.locator("[data-active]").first()).toContainText("Pages")
+
+  await page.getByRole("button", { name: "Manage access for Dashboard" }).click()
+  const dialog = page.getByRole("dialog")
+  await expect(dialog).toBeVisible()
+  await expect(
+    dialog.getByRole("heading", { name: "Access settings" })
+  ).toBeVisible()
+  await dialog.getByRole("button", { name: "Cancel" }).click()
+  await expect(dialog).toBeHidden()
+
+  await signOut(page)
+
+  await loginExpecting(page, "member@example.com", "memberpass", /^\/dashboard$/)
+  await expect(page.getByRole("link", { name: "Pages" })).toHaveCount(0)
+
+  // A Page admin (not an Administrator) is never allowed into the ungoverned
+  // Pages table; the URL stays and the generic No-access page renders.
+  await page.goto("/pages")
+  await expect(page).toHaveURL(/\/pages$/)
+  await expect(
+    page.getByRole("heading", { name: "Access denied" })
+  ).toBeVisible()
+})
+
+test("the Settings header opens the shared access settings dialog", async ({
+  page,
+}) => {
+  await login(page, "admin@example.com", "adminpass")
+  await page.getByRole("link", { name: "Settings" }).click()
+  await expect(page).toHaveURL(/\/settings$/)
+
+  await page.getByRole("button", { name: "Access settings" }).click()
+  const dialog = page.getByRole("dialog")
+  await expect(dialog).toBeVisible()
+  await expect(
+    dialog.getByRole("heading", { name: "Access settings" })
+  ).toBeVisible()
+
+  await dialog.getByRole("combobox", { name: "Access mode" }).click()
+  await page.getByRole("option", { name: "Private" }).click()
+  await dialog.getByRole("button", { name: "Save" }).click()
+
+  await expect(page.getByText("Access settings saved")).toBeVisible()
+  await expect(dialog).toBeHidden()
+})
+
+test("Dashboard summary and Live stream work with Dashboard view but no Tasks view", async ({
+  page,
+}) => {
+  await login(page, "admin@example.com", "adminpass")
+  await setPageAccess(page, "tasks", {
+    accessMode: "private",
+    admins: [{ type: "role", id: "rol_admin" }],
+    permissions: [],
+  })
+  await signOut(page)
+
+  await loginExpecting(page, "member@example.com", "memberpass", /^\/dashboard$/)
+
+  await expect(page.getByRole("link", { name: "Tasks" })).toHaveCount(0)
+  await expect(page.getByTestId("dashboard-kpi-total")).toBeVisible()
+  // The Dashboard's live channel opens under Dashboard view even without Tasks
+  // view, so the status pill leaves Connecting….
+  await expect(page.getByRole("status")).toHaveText("Live")
+})
+
+test("empty sidebar sections are hidden", async ({ page }) => {
+  await login(page, "admin@example.com", "adminpass")
+  for (const id of ["tasks", "users", "roles", "settings"]) {
+    await setPageAccess(page, id, {
+      accessMode: "private",
+      admins: [{ type: "role", id: "rol_admin" }],
+      permissions: [],
+    })
+  }
+  await signOut(page)
+
+  await loginExpecting(page, "member@example.com", "memberpass", /^\/dashboard$/)
+
+  await expect(page.getByText("Manage")).toHaveCount(0)
+  await expect(page.getByText("Preferences")).toHaveCount(0)
+  await expect(page.getByRole("link", { name: "Tasks" })).toHaveCount(0)
+  await expect(page.getByRole("link", { name: "Settings" })).toHaveCount(0)
 })

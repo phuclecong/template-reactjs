@@ -40,7 +40,11 @@ import {
   isAdministratorRoles,
   isSystemRole,
 } from "./policy"
-import { TASK_IMPORT_MAX_BYTES, TASK_IMPORT_MAX_ROWS } from "./schemas"
+import {
+  TASK_CSV_COLUMNS,
+  TASK_IMPORT_MAX_BYTES,
+  TASK_IMPORT_MAX_ROWS,
+} from "./schemas"
 import {
   getUserByAccessToken,
   googleLogin,
@@ -242,10 +246,18 @@ function parseDueDateBound(raw: string | null): {
   return { valid: true, value: Date.parse(parsed.data) }
 }
 
-/** Lists tasks with simple-rest compatible `_start`/`_end`/`_sort`/`_order`/`q`. */
-function listTasks(request: Request): Response {
+type FilteredTasks = { items: TaskEntity[] } | { response: Response }
+
+/**
+ * Resolves the Task list's shared query once so the JSON list and the CSV
+ * export cannot drift (ADR-0021). Runs the Tasks view guard, parses and
+ * validates the list filters/sort, and returns the fully filtered, sorted
+ * records. The two callers only differ in projection: the list slices and
+ * returns JSON, while the export serializes every matching row to CSV.
+ */
+function resolveFilteredTasks(request: Request): FilteredTasks {
   const guard = requirePageLevel(request, "tasks", "view")
-  if ("response" in guard) return guard.response
+  if ("response" in guard) return { response: guard.response }
 
   const url = new URL(request.url)
   const q = url.searchParams.get("q")?.trim().toLowerCase()
@@ -259,50 +271,57 @@ function listTasks(request: Request): Response {
     .getAll("assigneeId")
     .filter((value) => value !== "")
   if (statuses.some((value) => !isStatus(value))) {
-    return fail(
-      "invalid_request",
-      "status must be one of: todo, in-progress, done, blocked.",
-      400
-    )
+    return {
+      response: fail(
+        "invalid_request",
+        "status must be one of: todo, in-progress, done, blocked.",
+        400
+      ),
+    }
   }
   if (priorities.some((value) => !isPriority(value))) {
-    return fail(
-      "invalid_request",
-      "priority must be one of: low, medium, high.",
-      400
-    )
+    return {
+      response: fail(
+        "invalid_request",
+        "priority must be one of: low, medium, high.",
+        400
+      ),
+    }
   }
   const userIds = new Set(users.all().map((user) => user.id))
   if (
     assigneeIds.some((value) => value !== "unassigned" && !userIds.has(value))
   ) {
-    return fail(
-      "invalid_request",
-      'assigneeId must be "unassigned" or an existing user id.',
-      400
-    )
+    return {
+      response: fail(
+        "invalid_request",
+        'assigneeId must be "unassigned" or an existing user id.',
+        400
+      ),
+    }
   }
   const dueDateGte = parseDueDateBound(url.searchParams.get("dueDate_gte"))
   if (!dueDateGte.valid) {
-    return fail(
-      "invalid_request",
-      "dueDate_gte must be an ISO 8601 date-time.",
-      400
-    )
+    return {
+      response: fail(
+        "invalid_request",
+        "dueDate_gte must be an ISO 8601 date-time.",
+        400
+      ),
+    }
   }
   const dueDateLte = parseDueDateBound(url.searchParams.get("dueDate_lte"))
   if (!dueDateLte.valid) {
-    return fail(
-      "invalid_request",
-      "dueDate_lte must be an ISO 8601 date-time.",
-      400
-    )
+    return {
+      response: fail(
+        "invalid_request",
+        "dueDate_lte must be an ISO 8601 date-time.",
+        400
+      ),
+    }
   }
   const dueDateGteMs = dueDateGte.value
   const dueDateLteMs = dueDateLte.value
-  const start = Number(url.searchParams.get("_start") ?? 0)
-  const endParam = url.searchParams.get("_end")
-  const end = endParam ? Number(endParam) : undefined
   const sortParam = url.searchParams.get("_sort")
   const descending = url.searchParams.get("_order") === "desc"
   const sortField: SortableTaskField = isSortableTaskField(sortParam)
@@ -348,11 +367,57 @@ function listTasks(request: Request): Response {
     return descending ? -result : result
   })
 
-  const total = items.length
-  const page = end === undefined ? items : items.slice(start, end)
+  return { items }
+}
+
+/** Lists tasks with simple-rest compatible `_start`/`_end`/`_sort`/`_order`/`q`. */
+function listTasks(request: Request): Response {
+  const resolved = resolveFilteredTasks(request)
+  if ("response" in resolved) return resolved.response
+
+  const url = new URL(request.url)
+  const start = Number(url.searchParams.get("_start") ?? 0)
+  const endParam = url.searchParams.get("_end")
+  const end = endParam ? Number(endParam) : undefined
+  const total = resolved.items.length
+  const page = end === undefined ? resolved.items : resolved.items.slice(start, end)
   return HttpResponse.json(page.map(toPublicTask) as JsonBodyType, {
     status: 200,
     headers: { "x-total-count": String(total) },
+  })
+}
+
+/** Quotes one CSV cell minimally per RFC 4180 (comma, quote, CR, or LF). */
+function csvCell(value: string): string {
+  return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value
+}
+
+/** Exports every matching Task as a UTF-8 CSV attachment (ADR-0021). */
+function exportTasks(request: Request): Response {
+  const resolved = resolveFilteredTasks(request)
+  if ("response" in resolved) return resolved.response
+
+  const emailById = new Map(users.all().map((user) => [user.id, user.email]))
+  const rows = resolved.items.map((task) =>
+    [
+      task.id,
+      task.title,
+      task.description ?? "",
+      task.status,
+      task.priority ?? "",
+      task.assigneeId ? (emailById.get(task.assigneeId) ?? "") : "",
+      normalizeStoredDueDate(task.dueDate) ?? "",
+    ]
+      .map(csvCell)
+      .join(",")
+  )
+  const csv = [TASK_CSV_COLUMNS.join(","), ...rows].join("\r\n") + "\r\n"
+  return new HttpResponse(csv, {
+    status: 200,
+    headers: {
+      "content-type": "text/csv; charset=utf-8",
+      "content-disposition": 'attachment; filename="tasks.csv"',
+    },
   })
 }
 
@@ -1516,6 +1581,8 @@ export const dataHandlers = [
   // ---- tasks ----
   http.get("*/api/tasks", ({ request }) => listTasks(request)),
 
+  http.get("*/api/tasks/export", ({ request }) => exportTasks(request)),
+
   http.post("*/api/tasks", async ({ request }) => {
     const guard = requirePageLevel(request, "tasks", "edit")
     if ("response" in guard) return guard.response
@@ -1628,8 +1695,8 @@ export const dataHandlers = [
 
   // ---- dashboard ----
   http.get("*/api/dashboard/summary", ({ request }) => {
-    const actor = getAuthUser(request)
-    if (!actor) return fail("unauthorized", "Authentication required.", 401)
+    const guard = requirePageLevel(request, "dashboard", "view")
+    if ("response" in guard) return guard.response
     return ok(summarizeTasks(tasks.all(), users.all()))
   }),
 
