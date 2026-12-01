@@ -10,6 +10,7 @@ import {
   effectivePageAccess,
   isPageAdmin,
   PAGE_IDS,
+  pageSubjectKey,
   type EffectivePageAccess,
   type PageAccessMode,
   type PageId,
@@ -262,10 +263,6 @@ function isPagePermissionLevel(value: unknown): value is PagePermissionLevel {
   return value === "view" || value === "edit"
 }
 
-function subjectKey(type: PageSubjectType, id: string): string {
-  return `${type}:${id}`
-}
-
 /**
  * Validates one submitted subject reference against the stored Page's existing
  * entries (the round-trip exception: an Administrator subject or an inactive
@@ -295,7 +292,7 @@ function validateSubjectEntry(
       return { ok: false, message: `Unknown user subject ${subject.id}.` }
     }
     if (userRoleIds(user).includes(ADMIN_ROLE_ID)) {
-      if (!storedKeys.has(subjectKey(subject.type, subject.id))) {
+      if (!storedKeys.has(pageSubjectKey(subject.type, subject.id))) {
         return { ok: false, message: "Administrators cannot be Page subjects." }
       }
     }
@@ -307,14 +304,14 @@ function validateSubjectEntry(
     return { ok: false, message: `Unknown role subject ${subject.id}.` }
   }
   if (role.id === ADMIN_ROLE_ID) {
-    if (!storedKeys.has(subjectKey(subject.type, subject.id))) {
+    if (!storedKeys.has(pageSubjectKey(subject.type, subject.id))) {
       return {
         ok: false,
         message: "The Administrator Role cannot be a Page subject.",
       }
     }
   } else if (role.status !== "active") {
-    if (!storedKeys.has(subjectKey(subject.type, subject.id))) {
+    if (!storedKeys.has(pageSubjectKey(subject.type, subject.id))) {
       return { ok: false, message: "An inactive Role cannot be newly added." }
     }
   }
@@ -370,11 +367,11 @@ export async function replacePageSettings(
   }
 
   const storedAdminKeys = new Set(
-    stored.admins.map((admin) => subjectKey(admin.type, admin.id))
+    stored.admins.map((admin) => pageSubjectKey(admin.type, admin.id))
   )
   const storedPermissionKeys = new Set(
     stored.permissions.map((permission) =>
-      subjectKey(permission.type, permission.id)
+      pageSubjectKey(permission.type, permission.id)
     )
   )
 
@@ -383,7 +380,7 @@ export async function replacePageSettings(
   for (const entry of body.admins as unknown[]) {
     const result = validateSubjectEntry(entry, storedAdminKeys)
     if (!result.ok) return invalid(result.message)
-    const key = subjectKey(result.subject.type, result.subject.id)
+    const key = pageSubjectKey(result.subject.type, result.subject.id)
     if (adminKeys.has(key)) {
       return invalid("A subject cannot appear twice in the admins list.")
     }
@@ -403,7 +400,7 @@ export async function replacePageSettings(
     }
     const result = validateSubjectEntry(entry, storedPermissionKeys)
     if (!result.ok) return invalid(result.message)
-    const key = subjectKey(result.subject.type, result.subject.id)
+    const key = pageSubjectKey(result.subject.type, result.subject.id)
     if (permissionKeys.has(key)) {
       return invalid("A subject cannot appear twice in the permissions list.")
     }

@@ -44,8 +44,10 @@ export type {
 export type { TokenClaims } from "./auth"
 export {
   effectivePageAccess,
+  findEffectivePageAccess,
   isPageAdmin,
   PAGE_IDS,
+  pageSubjectKey,
   resolveHomePageId,
 } from "./page-access"
 export type {

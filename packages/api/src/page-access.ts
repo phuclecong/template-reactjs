@@ -29,6 +29,11 @@ export interface PageSubjectRef {
   id: string
 }
 
+/** The stable string key for a Page subject: `"type:id"`. */
+export function pageSubjectKey(type: PageSubjectType, id: string): string {
+  return `${type}:${id}`
+}
+
 /** A permission entry: a subject plus the level it grants. */
 export interface PagePermissionRef extends PageSubjectRef {
   level: PagePermissionLevel
@@ -51,6 +56,16 @@ export interface EffectivePageAccess {
   view: boolean
   edit: boolean
   administer: boolean
+}
+
+/**
+ * The effective access for `pageId` among a list of Page summaries, or null
+ * when the Page is absent. Shared by the React hook and the non-React store.
+ */
+export function findEffectivePageAccess<
+  T extends { id: PageId; access: EffectivePageAccess }
+>(pages: readonly T[], pageId: PageId): EffectivePageAccess | null {
+  return pages.find((page) => page.id === pageId)?.access ?? null
 }
 
 /** The identity an access decision is computed for. */
@@ -144,7 +159,7 @@ export function resolveHomePageId(
 ): PageId | null {
   const byId = new Map(summaries.map((summary) => [summary.id, summary]))
   if (byId.get("dashboard")?.access.view) return "dashboard"
-  for (const id of ["tasks", "users", "roles", "settings"] as const) {
+  for (const id of PAGE_IDS.filter((id) => id !== "dashboard")) {
     if (byId.get(id)?.access.view) return id
   }
   return null

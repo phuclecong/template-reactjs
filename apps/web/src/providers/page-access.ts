@@ -8,6 +8,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import type { components } from "@workspace/api/contract"
 import { isAdministratorRoles } from "@workspace/api/policy"
 import {
+  findEffectivePageAccess,
   resolveHomePageId,
   type EffectivePageAccess,
   type PageId,
@@ -74,8 +75,7 @@ export function usePageAccess() {
   const getAccess = useCallback(
     (pageId: PageId): EffectivePageAccess | null => {
       if (!pages) return null
-      const summary = pages.find((page) => page.id === pageId)
-      return summary?.access ?? null
+      return findEffectivePageAccess(pages, pageId)
     },
     [pages]
   )

@@ -1,5 +1,9 @@
 import type { components } from "@workspace/api/contract"
-import type { EffectivePageAccess, PageId } from "@workspace/api/page-access"
+import {
+  findEffectivePageAccess,
+  type EffectivePageAccess,
+  type PageId,
+} from "@workspace/api/page-access"
 
 /**
  * Module-level snapshot of the shared Page access query (ADR-0027). The React
@@ -17,14 +21,8 @@ export function setPageAccessSnapshot(pages: PageSummary[] | null): void {
   snapshot = pages
 }
 
-/** The current snapshot, or null while loading or unauthenticated. */
-export function getPageAccessSnapshot(): PageSummary[] | null {
-  return snapshot
-}
-
 /** The caller's effective access for one Page, or null while unresolved. */
 export function getPageAccess(pageId: PageId): EffectivePageAccess | null {
   if (snapshot === null) return null
-  const summary = snapshot.find((page) => page.id === pageId)
-  return summary?.access ?? null
+  return findEffectivePageAccess(snapshot, pageId)
 }
