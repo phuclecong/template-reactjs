@@ -14,6 +14,7 @@ tags:
   - name: tasks
   - name: roles
   - name: dashboard
+  - name: pages
   - name: password
   - name: events
 
@@ -1094,6 +1095,100 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
+  /pages:
+    get:
+      tags: [pages]
+      operationId: listPages
+      summary: List all Pages with the caller's effective access
+      description: >-
+        Returns the five governed Pages in navigation order. Every authenticated
+        caller receives each Page's identity and its own effective access; full
+        access settings are included only for Pages the caller administers (an
+        Administrator, or one of that Page's Page admins), and are null
+        otherwise.
+      responses:
+        "200":
+          description: List of Pages with the caller's effective access.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PageSummary"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /pages/{id}:
+    get:
+      tags: [pages]
+      operationId: getPage
+      summary: Get one Page's full access settings
+      description: >-
+        Returns a single Page's full settings to an Administrator or that Page's
+        Page admin. An unknown Page id is 404.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/PageId"
+      responses:
+        "200":
+          description: The Page's full access settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Page"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      tags: [pages]
+      operationId: replacePageSettings
+      summary: Replace a Page's access settings (administrator only)
+      description: >-
+        Atomically replaces a Page's access mode, Page admins, and Page
+        permissions, returning the same projection as GET. Last write wins. The
+        replacement is validated before any write: a failed request leaves the
+        previous settings untouched. In this slice only an Administrator may
+        replace settings; delegation to Page admins lands later.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/PageId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PageSettingsRequest"
+      responses:
+        "200":
+          description: The replaced Page settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Page"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          description: The settings are invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /password:
     put:
       tags: [password]
@@ -1264,7 +1359,7 @@ components:
           type: string
         reason:
           type: string
-          enum: [not_found, system_role, referenced, validation]
+          enum: [not_found, system_role, referenced, validation, page_admin]
     DashboardTotals:
       type: object
       required: [total, open, overdue, completionRate]
@@ -1376,9 +1471,9 @@ components:
             inactive_role, last_administrator, invalid_token,
             invalid_google_token, email_taken, invalid_credentials,
             unauthorized, forbidden, not_found, conflict, too_many_requests,
-            internal_error. Google sign-in distinguishes invalid_google_token
-            (401) from email_taken (409, a password-owned email that is never
-            auto-linked).
+            invalid_page_settings, last_page_admin, internal_error. Google
+            sign-in distinguishes invalid_google_token (401) from email_taken
+            (409, a password-owned email that is never auto-linked).
           example: not_found
     RoleSummary:
       type: object
@@ -1839,6 +1934,156 @@ components:
           type: integer
         failed:
           type: integer
+    PageId:
+      type: string
+      enum: [dashboard, tasks, users, roles, settings]
+    PageAccessMode:
+      type: string
+      enum: [public, private]
+    PagePermissionLevel:
+      type: string
+      enum: [view, edit]
+    PageSubjectType:
+      type: string
+      enum: [user, role]
+    PageAccess:
+      type: object
+      required: [view, edit, administer]
+      properties:
+        view:
+          type: boolean
+        edit:
+          type: boolean
+        administer:
+          type: boolean
+    PageSubject:
+      type: object
+      required: [type, id, name]
+      properties:
+        type:
+          $ref: "#/components/schemas/PageSubjectType"
+        id:
+          type: string
+        name:
+          type: string
+          description: User name, or Role title.
+        status:
+          $ref: "#/components/schemas/RoleStatus"
+          description: Present for Role subjects so an inactive entry can be shown.
+    PagePermission:
+      allOf:
+        - $ref: "#/components/schemas/PageSubject"
+        - type: object
+          required: [level]
+          properties:
+            level:
+              $ref: "#/components/schemas/PagePermissionLevel"
+    PageSubjectOption:
+      type: object
+      required: [type, id, name]
+      properties:
+        type:
+          $ref: "#/components/schemas/PageSubjectType"
+        id:
+          type: string
+        name:
+          type: string
+        status:
+          $ref: "#/components/schemas/RoleStatus"
+    PageSubjectOptions:
+      type: object
+      required: [users, roles]
+      properties:
+        users:
+          type: array
+          items:
+            $ref: "#/components/schemas/PageSubjectOption"
+        roles:
+          type: array
+          items:
+            $ref: "#/components/schemas/PageSubjectOption"
+    Page:
+      type: object
+      required:
+        [id, accessMode, admins, permissions, subjectOptions, createdAt, updatedAt, createdBy, updatedBy]
+      properties:
+        id:
+          $ref: "#/components/schemas/PageId"
+        accessMode:
+          $ref: "#/components/schemas/PageAccessMode"
+        admins:
+          type: array
+          items:
+            $ref: "#/components/schemas/PageSubject"
+        permissions:
+          type: array
+          items:
+            $ref: "#/components/schemas/PagePermission"
+        subjectOptions:
+          $ref: "#/components/schemas/PageSubjectOptions"
+          description: >-
+            Selectable subjects: all active Roles and all Users except
+            Administrators, excluding the Administrator System Role. The dialog
+            may also show existing entries that are no longer in these options.
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: string
+          nullable: true
+        updatedBy:
+          type: string
+          nullable: true
+    PageSummary:
+      type: object
+      required: [id, access]
+      properties:
+        id:
+          $ref: "#/components/schemas/PageId"
+        access:
+          $ref: "#/components/schemas/PageAccess"
+        settings:
+          allOf:
+            - $ref: "#/components/schemas/Page"
+          nullable: true
+          description: >-
+            Full settings only for a Page the caller administers (Administrator
+            or one of that Page's Page admins); otherwise null.
+    PageSettingsRequest:
+      type: object
+      required: [accessMode, admins, permissions]
+      properties:
+        accessMode:
+          $ref: "#/components/schemas/PageAccessMode"
+        admins:
+          type: array
+          items:
+            $ref: "#/components/schemas/PageSubjectRef"
+        permissions:
+          type: array
+          items:
+            $ref: "#/components/schemas/PagePermissionRef"
+    PageSubjectRef:
+      type: object
+      required: [type, id]
+      properties:
+        type:
+          $ref: "#/components/schemas/PageSubjectType"
+        id:
+          type: string
+    PagePermissionRef:
+      type: object
+      required: [type, id, level]
+      properties:
+        type:
+          $ref: "#/components/schemas/PageSubjectType"
+        id:
+          type: string
+        level:
+          $ref: "#/components/schemas/PagePermissionLevel"
     PasswordUpdateRequest:
       type: object
       required: [currentPassword, newPassword]

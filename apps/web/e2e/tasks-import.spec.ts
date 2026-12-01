@@ -119,7 +119,9 @@ test("admin preview shows create/update/invalid counts and only invalid rows", a
   expect(importRequests).toHaveLength(1)
 })
 
-test("member sees no Import action", async ({ page }) => {
+test("member sees the Import action under the seeded public Tasks Page", async ({
+  page,
+}) => {
   await loginToTasks(page, "member@example.com", "memberpass")
 
   await expect(
@@ -127,7 +129,7 @@ test("member sees no Import action", async ({ page }) => {
   ).toBeVisible()
   await expect(
     page.getByRole("button", { name: "Import", exact: true })
-  ).toHaveCount(0)
+  ).toBeVisible()
 })
 
 test("an unknown header is rejected before any request", async ({ page }) => {

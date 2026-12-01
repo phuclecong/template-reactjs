@@ -15,7 +15,7 @@ import { expect, test, type Page } from "@playwright/test"
 const RELOAD_MARKER = "chunk-reload-attempted"
 
 const SESSION = JSON.stringify({
-  token: "e2e-chunk-failure-token",
+  token: mockAccessToken("usr_admin", ["rol_admin"]),
   user: {
     id: "usr_admin",
     name: "John Doe Admin",
@@ -23,6 +23,15 @@ const SESSION = JSON.stringify({
     roles: [{ id: "rol_admin", title: "Administrator", status: "active" }],
   },
 })
+
+/** A mock bearer token the seeded API accepts, matching the session's admin. */
+function mockAccessToken(sub: string, roleIds: string[]): string {
+  const payload = Buffer.from(
+    JSON.stringify({ sub, roleIds, type: "access", passwordVersion: 0 }),
+    "utf8"
+  ).toString("base64url")
+  return `mock.${payload}`
+}
 
 const SETTINGS_ROUTE_MODULE = /\/src\/routes\/settings\.tsx/
 

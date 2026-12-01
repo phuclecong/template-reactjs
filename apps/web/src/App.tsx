@@ -13,6 +13,7 @@ import {
 import { Providers } from "@/providers"
 import { ProtectedRoute, RedirectIfAuthed } from "@/routes/protected-route"
 import { AppShellLayout } from "@/routes/app-shell-layout"
+import { GovernedPageGuard } from "@/routes/page-guard"
 import { routeLoaders, type RoutePath } from "@/routes/route-loaders"
 
 // Route views are split out of the entry chunk. `routeLoaders` is also used by
@@ -84,51 +85,53 @@ export function App() {
             />
             <Route element={<ProtectedRoute />}>
               <Route element={<AppShellLayout />}>
-                <Route
-                  path="/dashboard"
-                  element={
-                    <LazyRoute
-                      path="/dashboard"
-                      fallback={<DashboardPageSkeleton />}
-                    />
-                  }
-                />
-                <Route
-                  path="/tasks"
-                  element={
-                    <LazyRoute
-                      path="/tasks"
-                      fallback={<TablePageSkeleton kind="tasks" />}
-                    />
-                  }
-                />
-                <Route
-                  path="/users"
-                  element={
-                    <LazyRoute
-                      path="/users"
-                      fallback={<TablePageSkeleton kind="users" />}
-                    />
-                  }
-                />
-                <Route
-                  path="/roles"
-                  element={
-                    <LazyRoute
-                      path="/roles"
-                      fallback={<TablePageSkeleton kind="roles" />}
-                    />
-                  }
-                />
-                <Route
-                  path="/settings"
-                  element={
-                    <LazyRoute
-                      path="/settings"
-                      fallback={<SettingsPageSkeleton />}
-                    />
-                  }
-                />
+                <Route element={<GovernedPageGuard />}>
+                  <Route
+                    path="/dashboard"
+                    element={
+                      <LazyRoute
+                        path="/dashboard"
+                        fallback={<DashboardPageSkeleton />}
+                      />
+                    }
+                  />
+                  <Route
+                    path="/tasks"
+                    element={
+                      <LazyRoute
+                        path="/tasks"
+                        fallback={<TablePageSkeleton kind="tasks" />}
+                      />
+                    }
+                  />
+                  <Route
+                    path="/users"
+                    element={
+                      <LazyRoute
+                        path="/users"
+                        fallback={<TablePageSkeleton kind="users" />}
+                      />
+                    }
+                  />
+                  <Route
+                    path="/roles"
+                    element={
+                      <LazyRoute
+                        path="/roles"
+                        fallback={<TablePageSkeleton kind="roles" />}
+                      />
+                    }
+                  />
+                  <Route
+                    path="/settings"
+                    element={
+                      <LazyRoute
+                        path="/settings"
+                        fallback={<SettingsPageSkeleton />}
+                      />
+                    }
+                  />
+                </Route>
                 <Route
                   path="/profile"
                   element={

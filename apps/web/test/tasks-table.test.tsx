@@ -2,14 +2,31 @@
 import type { ReactNode } from "react"
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { Refine, type DataProvider } from "@refinedev/core"
+import {
+  Refine,
+  type AccessControlProvider,
+  type DataProvider,
+} from "@refinedev/core"
 import { I18nextProvider } from "react-i18next"
 import { MemoryRouter } from "react-router-dom"
-import { beforeEach, describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import i18n from "@/utils/i18n"
 import { TasksTable } from "@/pages/tasks/components/tasks-table"
 import type { CurrentUser } from "@/pages/users/utils"
+
+// The header's Access settings action reads the Page access query; stub it so
+// the table unit test does not need a `custom` data-provider method.
+vi.mock("@/providers/page-access", () => ({
+  usePageAccess: () => ({
+    pages: [],
+    isLoading: false,
+    isAdministrator: false,
+    getAccess: () => ({ view: true, edit: true, administer: false }),
+    invalidatePageAccess: vi.fn(),
+    homePath: "/dashboard",
+  }),
+}))
 
 const USERS = [
   { id: "usr_admin", name: "Ada Admin" },
@@ -63,6 +80,12 @@ type ListResult = { data: unknown[]; total: number }
 type ListParams = { pagination?: { currentPage?: number } }
 type GetList = (params: ListParams) => Promise<ListResult>
 
+// The seeded public Tasks Page grants Edit, so the table's write surface stays
+// visible; ownership (tested here) still decides which rows are selectable.
+const accessControlProvider: AccessControlProvider = {
+  can: async ({ resource }) => ({ can: resource === "tasks" }),
+}
+
 function makeDataProvider(
   getTasks: GetList,
   getUsers: GetList = async () => ({ data: USERS, total: USERS.length })
@@ -96,6 +119,7 @@ function renderTable({
         <I18nextProvider i18n={i18n}>
           <Refine
             dataProvider={provider}
+            accessControlProvider={accessControlProvider}
             resources={[{ name: "tasks" }, { name: "users" }]}
             options={{
               syncWithLocation: false,

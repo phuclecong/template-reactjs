@@ -18,6 +18,7 @@ import {
 import { formatDateTime, resolveLocale } from "@workspace/ui/lib/date"
 
 import { RetryableLazy } from "@/components/retryable-lazy"
+import { AccessSettingsAction } from "@/components/access-settings-dialog"
 import {
   TaskPriorityBadge,
   TaskStatusBadge,
@@ -113,12 +114,14 @@ export function TasksTable({ currentUser }: { currentUser: CurrentUser }) {
   const formDialog = useDialog<TaskRecord>()
   const deleteDialog = useDialog<TaskRecord>()
   const importDialog = useDialog()
-  // Import is the UI gate only; the endpoint independently returns 403.
+  // Import and the other write affordances all follow Tasks edit (ADR-0027).
   const { data: canImportTask } = useCan({
     resource: "tasks",
     action: "import",
   })
   const canImport = canImportTask?.can === true
+  const { data: canEditTask } = useCan({ resource: "tasks", action: "edit" })
+  const canEdit = canEditTask?.can === true
 
   // `version > 0` keeps the drawer mounted after its first open so Base UI can
   // run the slide-out transition. `close()` clears `data`, so remember the
@@ -137,6 +140,13 @@ export function TasksTable({ currentUser }: { currentUser: CurrentUser }) {
     void prefetchTaskOverlay("delete")
   }, [])
   const formIntentHandlers = useIntentPrefetch(prefetchFormOverlay)
+
+  // Ownership still decides which rows a member can change, but the whole
+  // write surface is gated on Tasks edit first.
+  const canModify = useCallback(
+    (task: TaskRecord) => canEdit && canModifyTask(task, currentUser),
+    [canEdit, currentUser]
+  )
 
   const columns = useMemo<ColumnDef<TaskRecord>[]>(() => {
     const selectColumn = createSelectionColumn<TaskRecord>({
@@ -212,7 +222,7 @@ export function TasksTable({ currentUser }: { currentUser: CurrentUser }) {
         cell: ({ row }) => (
           <TaskActionsCell
             task={row.original}
-            canModify={canModifyTask(row.original, currentUser)}
+            canModify={canModify(row.original)}
             editLabel={t("tasks.edit")}
             deleteLabel={t("common.delete")}
             onEdit={formDialog.open}
@@ -225,7 +235,7 @@ export function TasksTable({ currentUser }: { currentUser: CurrentUser }) {
     ]
   }, [
     assigneeName,
-    currentUser,
+    canModify,
     deleteDialog.open,
     formDialog.open,
     locale,
@@ -235,8 +245,8 @@ export function TasksTable({ currentUser }: { currentUser: CurrentUser }) {
   ])
 
   const enableRowSelection = useCallback(
-    (row: Row<TaskRecord>) => canModifyTask(row.original, currentUser),
-    [currentUser]
+    (row: Row<TaskRecord>) => canModify(row.original),
+    [canModify]
   )
 
   const {
@@ -275,6 +285,7 @@ export function TasksTable({ currentUser }: { currentUser: CurrentUser }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-xl font-semibold">{t("tasks.title")}</h1>
         <div className="flex items-center gap-2">
+          <AccessSettingsAction pageId="tasks" />
           <Button
             type="button"
             variant="outline"
@@ -296,13 +307,15 @@ export function TasksTable({ currentUser }: { currentUser: CurrentUser }) {
               {t("tasks.import.button")}
             </Button>
           ) : null}
-          <Button
-            type="button"
-            onClick={() => formDialog.open()}
-            {...formIntentHandlers}
-          >
-            {t("tasks.new")}
-          </Button>
+          {canEdit ? (
+            <Button
+              type="button"
+              onClick={() => formDialog.open()}
+              {...formIntentHandlers}
+            >
+              {t("tasks.new")}
+            </Button>
+          ) : null}
           {selectedRows.length > 0 ? (
             <TasksBulkBar
               selectedTasks={selectedRows}
@@ -336,7 +349,7 @@ export function TasksTable({ currentUser }: { currentUser: CurrentUser }) {
         retryLabel={t("tasks.retry")}
         empty={{
           title: hasActiveFilters ? t("tasks.emptyNoMatch") : t("tasks.empty"),
-          action: hasActiveFilters
+          action: hasActiveFilters || !canEdit
             ? undefined
             : {
                 label: t("tasks.new"),

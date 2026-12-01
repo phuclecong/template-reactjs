@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next"
 import { useLogout } from "@refinedev/core"
 import { formatRoleTitles } from "@/utils/role-titles"
 import { NAV_SECTIONS, pageById, pageForPathname } from "@/pages/registry"
+import { usePageAccess } from "@/providers/page-access"
 import {
   ChevronRightIcon,
   LogOutIcon,
@@ -69,12 +70,20 @@ export function AppSidebar({
   const { pathname } = useLocation()
   const { state, isMobile, setOpenMobile } = useSidebar()
   const { mutate: logout, isPending } = useLogout()
+  const { getAccess } = usePageAccess()
   // Every held Role is visible; the helper sorts defensively rather than
   // trusting the session projection's order.
   const roleTitles = formatRoleTitles(user.roles)
   // The Page owning the current pathname, used to keep the nav highlight
   // identical to the pre-registry behaviour for top-level and nested paths.
   const activePageId = pageForPathname(pathname)?.id
+
+  // Keep only Pages the caller can view, and drop any section left empty
+  // (ADR-0027). While access resolves the lists are empty rather than wrong.
+  const visibleSections = SIDEBAR_SECTIONS.map((section) => ({
+    ...section,
+    items: section.items.filter((item) => getAccess(item.id)?.view === true),
+  })).filter((section) => section.items.length > 0)
 
   // The mobile sidebar renders as an overlay sheet, so following a link should
   // dismiss it rather than leave it covering the destination page.
@@ -105,7 +114,7 @@ export function AppSidebar({
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent className="gap-0">
-        {SIDEBAR_SECTIONS.map((section) => (
+        {visibleSections.map((section) => (
           <Collapsible
             key={section.key}
             defaultOpen

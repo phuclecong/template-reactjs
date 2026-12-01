@@ -108,7 +108,7 @@ describe("generated client types", () => {
     expectTypeOf<BulkDelete["ids"]>().toEqualTypeOf<string[]>()
     expectTypeOf<BulkDeleteResponse["deleted"]>().toEqualTypeOf<number>()
     expectTypeOf<Failure["reason"]>().toEqualTypeOf<
-      "not_found" | "system_role" | "referenced" | "validation"
+      "not_found" | "system_role" | "referenced" | "validation" | "page_admin"
     >()
   })
 

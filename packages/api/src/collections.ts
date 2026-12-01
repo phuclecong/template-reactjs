@@ -3,10 +3,12 @@ import { persist } from "@msw/data/extensions/persist"
 
 import { ADMIN_ROLE_ID, MEMBER_ROLE_ID } from "./policy"
 import {
+  pageRecordSchema,
   resetTokenRecordSchema,
   roleRecordSchema,
   taskRecordSchema,
   userRecordSchema,
+  type PageRecord,
   type RoleRecord,
   type TaskPriority,
   type TaskStatus,
@@ -43,11 +45,18 @@ export const resetTokens = new Collection({
   extensions: [persist()],
 })
 
+/** Persisted Page access settings (ADR-0027); seeded idempotently below. */
+export const pages = new Collection({
+  schema: pageRecordSchema,
+  extensions: [persist()],
+})
+
 // A record as stored by @msw/data: the schema shape plus internal symbol keys.
 export type UserEntity = Awaited<ReturnType<typeof users.create>>
 export type TaskEntity = Awaited<ReturnType<typeof tasks.create>>
 export type RoleEntity = Awaited<ReturnType<typeof roles.create>>
 export type ResetTokenEntity = Awaited<ReturnType<typeof resetTokens.create>>
+export type PageEntity = Awaited<ReturnType<typeof pages.create>>
 
 function nowIso(): string {
   return new Date().toISOString()
@@ -215,10 +224,92 @@ export async function ensureSeedRoles(): Promise<void> {
   }
 }
 
+/** Deterministic seed instant so Page seeds are stable across runs. */
+const PAGE_SEED_TIMESTAMP = "2026-06-01T00:00:00.000Z"
+
+/**
+ * The five Page access seeds (ADR-0027). Dashboard, Tasks, and Settings start
+ * public; Users and Roles start private with a View permission for the Member
+ * Role. The Administrator System Role is the Page admin of all five; see the
+ * Administrator round-trip note in the design for why it is stored despite
+ * Administrators being implicit everywhere.
+ */
+export function pageSeeds(): PageRecord[] {
+  const admin = [{ type: "role", id: ADMIN_ROLE_ID }] as const
+  const memberView = [
+    { type: "role", id: MEMBER_ROLE_ID, level: "view" },
+  ] as const
+
+  const seeds: PageRecord[] = [
+    {
+      id: "dashboard",
+      accessMode: "public",
+      admins: [...admin],
+      permissions: [],
+      createdAt: PAGE_SEED_TIMESTAMP,
+      updatedAt: PAGE_SEED_TIMESTAMP,
+      createdBy: null,
+      updatedBy: null,
+    },
+    {
+      id: "tasks",
+      accessMode: "public",
+      admins: [...admin],
+      permissions: [],
+      createdAt: PAGE_SEED_TIMESTAMP,
+      updatedAt: PAGE_SEED_TIMESTAMP,
+      createdBy: null,
+      updatedBy: null,
+    },
+    {
+      id: "users",
+      accessMode: "private",
+      admins: [...admin],
+      permissions: [...memberView],
+      createdAt: PAGE_SEED_TIMESTAMP,
+      updatedAt: PAGE_SEED_TIMESTAMP,
+      createdBy: null,
+      updatedBy: null,
+    },
+    {
+      id: "roles",
+      accessMode: "private",
+      admins: [...admin],
+      permissions: [...memberView],
+      createdAt: PAGE_SEED_TIMESTAMP,
+      updatedAt: PAGE_SEED_TIMESTAMP,
+      createdBy: null,
+      updatedBy: null,
+    },
+    {
+      id: "settings",
+      accessMode: "public",
+      admins: [...admin],
+      permissions: [],
+      createdAt: PAGE_SEED_TIMESTAMP,
+      updatedAt: PAGE_SEED_TIMESTAMP,
+      createdBy: null,
+      updatedBy: null,
+    },
+  ]
+
+  return seeds
+}
+
+/** Ensures the Page seeds exist without overwriting any stored Page record. */
+export async function ensureSeedPages(): Promise<void> {
+  for (const seed of pageSeeds()) {
+    if (!pages.findFirst((query) => query.where({ id: seed.id }))) {
+      await pages.create(seed)
+    }
+  }
+}
+
 /** Seeds users and a large Task set (assumes an empty store; call after clear). */
 export async function seedDb(): Promise<void> {
   await ensureSeedUsers()
   await ensureSeedRoles()
+  await ensureSeedPages()
 
   // The first two tasks are kept stable (ids, assignees, titles) because the
   // smoke tests reference them directly.
@@ -269,5 +360,6 @@ export async function resetDb(): Promise<void> {
   resetTokens.clear()
   tasks.clear()
   roles.clear()
+  pages.clear()
   await seedDb()
 }

@@ -1,0 +1,170 @@
+import { expect, test, type ConsoleMessage, type Page } from "@playwright/test"
+
+import { findConsoleEvent, login, loginToTasks } from "./helpers"
+
+/**
+ * Directly replaces a Page's access settings through the mock API, using the
+ * current session's bearer token. Mirrors the `seedRoles` helper: the worker is
+ * probed until it serves JSON, then a single `PUT /pages/{id}` writes the
+ * settings. Page access changes are not Live events, so the caller reloads or
+ * navigates after this write.
+ */
+async function setPageAccess(page: Page, pageId: string, body: unknown) {
+  await page.evaluate(
+    async ({ id, settings }) => {
+      const raw = sessionStorage.getItem("auth.session")
+      const token =
+        raw === null
+          ? null
+          : ((JSON.parse(raw) as { token?: string }).token ?? null)
+      const headers = {
+        "content-type": "application/json",
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+      }
+
+      let workerReady = false
+      for (let attempt = 0; attempt < 50; attempt += 1) {
+        const probe = await fetch("/api/pages", { headers })
+        const contentType = probe.headers.get("content-type") ?? ""
+        if (probe.status !== 404 && contentType.includes("application/json")) {
+          workerReady = true
+          break
+        }
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      }
+      if (!workerReady) {
+        throw new Error("The mock worker did not start serving page requests.")
+      }
+
+      const response = await fetch(`/api/pages/${id}`, {
+        method: "PUT",
+        headers,
+        body: JSON.stringify(settings),
+      })
+      if (!response.ok) {
+        throw new Error(`Failed to set Page access: ${response.status}`)
+      }
+    },
+    { id: pageId, settings: body }
+  )
+}
+
+/** Signs out through the sidebar footer, back to the login page. */
+async function signOut(page: Page) {
+  await page.locator('[data-sidebar="footer"]').getByRole("button").click()
+  await page.getByRole("menuitem", { name: "Sign out" }).click()
+  await expect(page).toHaveURL(/\/login$/)
+}
+
+test("an Administrator switches Tasks to private and emits the Business event", async ({
+  page,
+}) => {
+  const messages: ConsoleMessage[] = []
+  page.on("console", (message) => messages.push(message))
+
+  await loginToTasks(page, "admin@example.com", "adminpass")
+
+  await page.getByRole("button", { name: "Access settings" }).click()
+  const dialog = page.getByRole("dialog")
+  await expect(dialog).toBeVisible()
+  await expect(
+    dialog.getByRole("heading", { name: "Access settings" })
+  ).toBeVisible()
+
+  // The seeded Administrator Role Page admin is shown read-only.
+  await expect(dialog.getByText("Administrator")).toBeVisible()
+
+  await dialog.getByRole("combobox", { name: "Access mode" }).click()
+  await page.getByRole("option", { name: "Private" }).click()
+  await dialog.getByRole("button", { name: "Save" }).click()
+
+  await expect(page.getByText("Access settings saved")).toBeVisible()
+  await expect(dialog).toBeHidden()
+
+  await expect
+    .poll(async () => (await findConsoleEvent(messages, "page.access_updated"))?.data)
+    .toEqual({ pageId: "tasks", accessMode: "private" })
+})
+
+test("a member without Tasks access loses the nav item and gets No-access", async ({
+  page,
+}) => {
+  await login(page, "admin@example.com", "adminpass")
+  await setPageAccess(page, "tasks", {
+    accessMode: "private",
+    admins: [{ type: "role", id: "rol_admin" }],
+    permissions: [],
+  })
+  await signOut(page)
+
+  await login(page, "member@example.com", "memberpass")
+
+  // Wait for the access query to resolve, then prove Tasks is filtered out
+  // while other viewable Pages remain.
+  await expect(page.getByRole("link", { name: "Users" })).toBeVisible()
+  await expect(page.getByRole("link", { name: "Tasks" })).toHaveCount(0)
+
+  // Direct URL entry renders the in-shell No-access page at the same URL.
+  await page.goto("/tasks")
+  await expect(page).toHaveURL(/\/tasks$/)
+  await expect(page.getByRole("heading", { name: "Access denied" })).toBeVisible()
+  await expect(
+    page.getByText("You don't have access to the Tasks page.")
+  ).toBeVisible()
+
+  // The offered route goes to the resolved home (Dashboard is still public).
+  await page.getByRole("link", { name: "Go to Dashboard" }).click()
+  await expect(page).toHaveURL(/\/dashboard$/)
+})
+
+test("a member with Tasks view gets read-only affordances", async ({ page }) => {
+  await login(page, "admin@example.com", "adminpass")
+  await setPageAccess(page, "tasks", {
+    accessMode: "private",
+    admins: [{ type: "role", id: "rol_admin" }],
+    permissions: [{ type: "role", id: "rol_member", level: "view" }],
+  })
+  await signOut(page)
+
+  await login(page, "member@example.com", "memberpass")
+  await page.getByRole("link", { name: "Tasks" }).click()
+  await expect(page).toHaveURL(/\/tasks$/)
+  await expect(page.getByRole("table")).toBeVisible()
+
+  await expect(page.getByRole("button", { name: "New task" })).toHaveCount(0)
+  await expect(
+    page.getByRole("button", { name: "Import", exact: true })
+  ).toHaveCount(0)
+  await expect(
+    page.getByRole("button", { name: "Export", exact: true })
+  ).toBeVisible()
+  await expect(
+    page.getByRole("checkbox", { name: "Select all tasks" })
+  ).toHaveAttribute("aria-disabled", "true")
+  await expect(
+    page.getByRole("button", { name: "Edit", exact: true }).first()
+  ).toBeDisabled()
+})
+
+test("a member with Tasks edit sees the write affordances", async ({ page }) => {
+  await login(page, "admin@example.com", "adminpass")
+  await setPageAccess(page, "tasks", {
+    accessMode: "private",
+    admins: [{ type: "role", id: "rol_admin" }],
+    permissions: [{ type: "role", id: "rol_member", level: "edit" }],
+  })
+  await signOut(page)
+
+  await login(page, "member@example.com", "memberpass")
+  await page.getByRole("link", { name: "Tasks" }).click()
+  await expect(page).toHaveURL(/\/tasks$/)
+  await expect(page.getByRole("table")).toBeVisible()
+
+  await expect(page.getByRole("button", { name: "New task" })).toBeVisible()
+  await expect(
+    page.getByRole("button", { name: "Import", exact: true })
+  ).toBeVisible()
+  await expect(
+    page.getByRole("checkbox", { name: "Select all tasks" })
+  ).toBeVisible()
+})
