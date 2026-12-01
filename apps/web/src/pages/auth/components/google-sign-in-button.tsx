@@ -116,6 +116,12 @@ export function GoogleSignInButton() {
           role="group"
           aria-label={t("google.continue")}
           className="flex justify-center"
+          // next-themes writes `color-scheme: dark` onto <html>, and
+          // Chrome/Firefox propagate that into the cross-origin GIS iframe,
+          // which makes Google paint an opaque white backdrop around its
+          // button. Pin the iframe's scheme to light and let the `theme`
+          // option (see google-identity.ts) alone choose the button colours.
+          style={{ colorScheme: "light" }}
         />
         {error ? (
           <p role="alert" className="text-destructive">
