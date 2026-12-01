@@ -1,8 +1,19 @@
 // @vitest-environment jsdom
 import type { ReactNode } from "react"
-import { act, render, screen, waitFor } from "@testing-library/react"
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { Refine, type DataProvider } from "@refinedev/core"
+import {
+  Refine,
+  type DataProvider,
+  type NotificationProvider,
+} from "@refinedev/core"
 import { I18nextProvider } from "react-i18next"
 import { MemoryRouter, useLocation } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -29,27 +40,85 @@ const ROLES = [
     createdAt: "2025-12-02T00:00:00.000Z",
     updatedAt: "2026-06-02T00:00:00.000Z",
   },
+  {
+    id: "rol_manager",
+    title: "Manager",
+    description: "",
+    status: "active",
+    createdAt: "2025-12-03T00:00:00.000Z",
+    updatedAt: "2026-06-03T00:00:00.000Z",
+  },
+  {
+    id: "rol_developer",
+    title: "Developer",
+    description: "",
+    status: "active",
+    createdAt: "2025-12-04T00:00:00.000Z",
+    updatedAt: "2026-06-04T00:00:00.000Z",
+  },
+  {
+    id: "rol_writer",
+    title: "Writer",
+    description: "",
+    status: "inactive",
+    createdAt: "2025-12-05T00:00:00.000Z",
+    updatedAt: "2026-06-05T00:00:00.000Z",
+  },
+  {
+    id: "rol_auditor",
+    title: "Auditor",
+    description: "",
+    status: "inactive",
+    createdAt: "2025-12-06T00:00:00.000Z",
+    updatedAt: "2026-06-06T00:00:00.000Z",
+  },
 ]
+
+type RoleSummary = {
+  id: string
+  title: string
+  status: "active" | "inactive"
+}
+
+const summaryByTitle = (title: string): RoleSummary => {
+  const role = ROLES.find((candidate) => candidate.title === title)
+  if (!role) throw new Error(`Unknown Role fixture: ${title}`)
+  return { id: role.id, title: role.title, status: role.status }
+}
 
 const USERS = [
   {
     id: "usr_admin",
     name: "Ada Admin",
     email: "admin@example.com",
-    roleId: "rol_admin",
-    role: { id: "rol_admin", title: "Administrator", status: "active" },
+    roles: [summaryByTitle("Administrator")],
   },
   {
     id: "usr_member",
     name: "Mia Member",
     email: "member@example.com",
-    roleId: "rol_member",
-    role: { id: "rol_member", title: "Member", status: "active" },
+    // An inactive Role the User already holds stays visible and muted.
+    roles: [summaryByTitle("Member"), summaryByTitle("Writer")],
+  },
+  {
+    id: "usr_bob",
+    name: "Bob Multi",
+    email: "bob@example.com",
+    roles: [summaryByTitle("Member"), summaryByTitle("Manager")],
   },
 ]
 
-const ADMIN: CurrentUser = { id: "usr_admin", roleId: "rol_admin" }
-const MEMBER: CurrentUser = { id: "usr_member", roleId: "rol_member" }
+const ADMIN: CurrentUser = {
+  id: "usr_admin",
+  roles: [
+    { id: "rol_admin", title: "Administrator", status: "active" },
+    { id: "rol_member", title: "Member", status: "active" },
+  ],
+}
+const MEMBER: CurrentUser = {
+  id: "usr_member",
+  roles: [{ id: "rol_member", title: "Member", status: "active" }],
+}
 
 type ListResult = { data: unknown[]; total: number }
 type ListParams = { filters?: unknown[] }
@@ -59,6 +128,18 @@ type ListCall = {
   resource: string
   filters?: unknown[]
   pagination?: { currentPage?: number; pageSize?: number }
+}
+
+type CustomCall = {
+  url: string
+  method: string
+  payload?: unknown
+}
+type CustomHandler = (call: CustomCall) => Promise<{ data: unknown }>
+type CapturedNotification = {
+  message: unknown
+  description?: unknown
+  type: string
 }
 
 const usersCalls = (calls: ListCall[]) =>
@@ -74,7 +155,9 @@ function LocationProbe() {
 function makeDataProvider(
   getUsers: GetUsers,
   getRoles: GetRoles,
-  onList?: (call: ListCall) => void
+  onList?: (call: ListCall) => void,
+  onCustom?: CustomHandler,
+  onCustomCall?: (call: CustomCall) => void
 ): DataProvider {
   return {
     getList: async ({
@@ -91,6 +174,20 @@ function makeDataProvider(
       if (resource === "users") return getUsers({ filters })
       return { data: [], total: 0 }
     },
+    custom: async ({
+      url,
+      method,
+      payload,
+    }: {
+      url: string
+      method: string
+      payload?: unknown
+    }) => {
+      const call = { url, method, payload }
+      onCustomCall?.(call)
+      if (onCustom) return onCustom(call)
+      return { data: {} }
+    },
     getOne: async () => ({ data: {} }),
     create: async () => ({ data: {} }),
     update: async () => ({ data: {} }),
@@ -104,16 +201,34 @@ function renderTable({
   getRoles = async () => ({ data: ROLES, total: ROLES.length }),
   currentUser = ADMIN,
   initialEntries = ["/users"],
+  onCustom,
 }: {
   getUsers?: GetUsers
   getRoles?: GetRoles
   currentUser?: CurrentUser
   initialEntries?: string[]
+  onCustom?: CustomHandler
 } = {}) {
   const listCalls: ListCall[] = []
-  const provider = makeDataProvider(getUsers, getRoles, (call) => {
-    listCalls.push(call)
-  })
+  const customCalls: CustomCall[] = []
+  const notifications: CapturedNotification[] = []
+  const provider = makeDataProvider(
+    getUsers,
+    getRoles,
+    (call) => {
+      listCalls.push(call)
+    },
+    onCustom,
+    (call) => {
+      customCalls.push(call)
+    }
+  )
+  const notificationProvider: NotificationProvider = {
+    open: ({ message, description, type }) => {
+      notifications.push({ message, description, type })
+    },
+    close: () => {},
+  }
 
   function Wrapper({ children }: { children: ReactNode }) {
     return (
@@ -121,6 +236,7 @@ function renderTable({
         <I18nextProvider i18n={i18n}>
           <Refine
             dataProvider={provider}
+            notificationProvider={notificationProvider}
             resources={[{ name: "users" }, { name: "roles" }]}
             options={{
               syncWithLocation: false,
@@ -146,7 +262,7 @@ function renderTable({
     wrapper: Wrapper,
   })
 
-  return { ...result, listCalls }
+  return { ...result, listCalls, customCalls, notifications }
 }
 
 function skeletonWidths(container: HTMLElement): number[] {
@@ -351,17 +467,173 @@ describe("UsersTable URL state", () => {
   })
 })
 
+function rowFor(name: string) {
+  return screen.getByRole("row", { name: new RegExp(name) })
+}
+
+describe("UsersTable Role chips", () => {
+  it("renders one chip per held Role and mutes inactive chips", async () => {
+    renderTable({ currentUser: ADMIN })
+
+    await screen.findByRole("cell", { name: "Ada Admin" })
+
+    // A User holding several Roles shows every one of them.
+    const bobRow = rowFor("Bob Multi")
+    expect(within(bobRow).getByText("Member")).toBeVisible()
+    expect(within(bobRow).getByText("Manager")).toBeVisible()
+
+    // An already-held inactive Role stays visible but is visually muted.
+    const miaRow = rowFor("Mia Member")
+    expect(within(miaRow).getByText("Member")).toBeVisible()
+    const writerChip = within(miaRow).getByText("Writer")
+    expect(writerChip).toBeVisible()
+    expect(writerChip).toHaveClass("opacity-60")
+  })
+})
+
 describe("UsersTable member access", () => {
-  it("shows Role titles but no role assignment or delete controls", async () => {
+  it("shows read-only chips for every held Role and no editing control", async () => {
     renderTable({ currentUser: MEMBER })
 
-    expect(
-      await screen.findByRole("cell", { name: "Administrator", exact: true })
-    ).toBeVisible()
-    expect(
-      screen.getByRole("cell", { name: "Member", exact: true })
-    ).toBeVisible()
-    expect(screen.queryByLabelText("Role for Ada Admin")).toBeNull()
+    await screen.findByRole("cell", { name: "Ada Admin" })
+
+    expect(within(rowFor("Ada Admin")).getByText("Administrator")).toBeVisible()
+    const bobRow = rowFor("Bob Multi")
+    expect(within(bobRow).getByText("Member")).toBeVisible()
+    expect(within(bobRow).getByText("Manager")).toBeVisible()
+    expect(within(rowFor("Mia Member")).getByText("Writer")).toBeVisible()
+
+    expect(screen.queryByRole("button", { name: /^Roles for / })).toBeNull()
     expect(screen.queryByRole("button", { name: "Delete" })).toBeNull()
+  })
+})
+
+describe("UsersTable Role editor", () => {
+  it("saves the whole Role set in one request and reflects the returned set", async () => {
+    let users = USERS
+    const getUsers = vi.fn<GetUsers>(async () => ({
+      data: users,
+      total: users.length,
+    }))
+    const onCustom: CustomHandler = async ({ payload }) => {
+      const { roleIds } = payload as { roleIds: string[] }
+      users = users.map((user) =>
+        user.id === "usr_member"
+          ? {
+              ...user,
+              roles: roleIds.map((roleId) => {
+                const role = ROLES.find((candidate) => candidate.id === roleId)
+                if (!role) throw new Error(`Unknown Role: ${roleId}`)
+                return { id: role.id, title: role.title, status: role.status }
+              }),
+            }
+          : user
+      )
+      return { data: users.find((user) => user.id === "usr_member") }
+    }
+
+    const { customCalls } = renderTable({ getUsers, onCustom })
+    await screen.findByRole("cell", { name: "Mia Member" })
+
+    const user = userEvent.setup()
+    await user.click(
+      screen.getByRole("button", { name: "Roles for Mia Member" })
+    )
+
+    // A held inactive Role is offered, checked, and locked so a save preserves it.
+    const writer = await screen.findByRole("checkbox", { name: "Writer" })
+    expect(writer).toBeChecked()
+    expect(writer).toHaveAttribute("data-disabled")
+
+    // An inactive Role the User does not hold is not offered.
+    expect(screen.queryByRole("checkbox", { name: "Auditor" })).toBeNull()
+
+    await user.click(screen.getByRole("checkbox", { name: "Manager" }))
+    await user.click(screen.getByRole("button", { name: "Save" }))
+
+    await waitFor(() => expect(customCalls).toHaveLength(1))
+    expect(customCalls[0]).toEqual({
+      url: "/api/users/usr_member/roles",
+      method: "put",
+      payload: { roleIds: ["rol_member", "rol_writer", "rol_manager"] },
+    })
+
+    // The users list is invalidated, and the row reflects the returned set.
+    await waitFor(() =>
+      expect(within(rowFor("Mia Member")).getByText("Manager")).toBeVisible()
+    )
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+  })
+
+  it("closes on cancel without sending a request", async () => {
+    const { customCalls } = renderTable()
+    await screen.findByRole("cell", { name: "Mia Member" })
+
+    const user = userEvent.setup()
+    await user.click(
+      screen.getByRole("button", { name: "Roles for Mia Member" })
+    )
+    await user.click(await screen.findByRole("checkbox", { name: "Manager" }))
+    await user.click(screen.getByRole("button", { name: "Cancel" }))
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(customCalls).toHaveLength(0)
+    expect(within(rowFor("Mia Member")).queryByText("Manager")).toBeNull()
+
+    // Reopening starts from the committed set, not the discarded draft.
+    await user.click(
+      screen.getByRole("button", { name: "Roles for Mia Member" })
+    )
+    expect(
+      await screen.findByRole("checkbox", { name: "Manager" })
+    ).not.toBeChecked()
+  })
+
+  it("disables Save when the selection is empty and never sends a request", async () => {
+    const { customCalls } = renderTable()
+    await screen.findByRole("cell", { name: "Ada Admin" })
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole("button", { name: "Roles for Ada Admin" }))
+    await user.click(
+      await screen.findByRole("checkbox", { name: "Administrator" })
+    )
+
+    const save = screen.getByRole("button", { name: "Save" })
+    expect(save).toBeDisabled()
+
+    // Even if the disabled control is activated, the handler guards the request.
+    fireEvent.click(save)
+    expect(customCalls).toHaveLength(0)
+  })
+
+  it("surfaces the translated last-Administrator rejection", async () => {
+    const onCustom: CustomHandler = async () => {
+      throw {
+        response: {
+          data: {
+            code: "last_administrator",
+            message: "The server refuses this change.",
+          },
+        },
+      }
+    }
+
+    const { notifications } = renderTable({ onCustom })
+    await screen.findByRole("cell", { name: "Ada Admin" })
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole("button", { name: "Roles for Ada Admin" }))
+    await user.click(await screen.findByRole("checkbox", { name: "Member" }))
+    await user.click(screen.getByRole("checkbox", { name: "Administrator" }))
+    await user.click(screen.getByRole("button", { name: "Save" }))
+
+    await waitFor(() =>
+      expect(notifications).toContainEqual({
+        message: "Failed to update roles",
+        description: "At least one Administrator must remain.",
+        type: "error",
+      })
+    )
   })
 })

@@ -12,8 +12,7 @@ const SESSION = JSON.stringify({
     id: "usr_admin",
     name: "John Doe Admin",
     email: "admin@example.com",
-    roleId: "rol_admin",
-    role: { id: "rol_admin", title: "Administrator", status: "active" },
+    roles: [{ id: "rol_admin", title: "Administrator", status: "active" }],
   },
 })
 

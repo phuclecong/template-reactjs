@@ -37,7 +37,7 @@ export const USER_FILTER_DESCRIPTORS: readonly TableUrlFilterDescriptor<UserFilt
 const adapter = createTableUrlAdapter({
   defaultSortField: USERS_DEFAULT_SORT_FIELD,
   defaultSortOrder: USERS_DEFAULT_SORT_ORDER,
-  sortableFields: ["name", "email", "roleId"],
+  sortableFields: ["name", "email"],
   ownedParams: ["q", "roleId", "sort", "order", "page", "pageSize"],
   filters: USER_FILTER_DESCRIPTORS,
 })

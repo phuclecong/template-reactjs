@@ -7,6 +7,7 @@ import {
   resetPassword as resetPasswordRequest,
 } from "@/utils/auth-client"
 import i18n from "@/utils/i18n"
+import { roleIdsOf } from "@/utils/role-titles"
 import type { components } from "@workspace/api/contract"
 import type { PublicUser, RoleSummary } from "@workspace/api/service"
 
@@ -27,12 +28,12 @@ export interface SessionUser {
   id: string
   name: string
   email: string
-  roleId: string
-  role: RoleSummary
+  /** Every Role the User holds. This is the single source of Role identity. */
+  roles: RoleSummary[]
 }
 
 /** The identity subset the app shell and sidebar render in the footer. */
-export type ShellUser = Pick<SessionUser, "name" | "email" | "role">
+export type ShellUser = Pick<SessionUser, "name" | "email" | "roles">
 
 const SESSION_KEY = "auth.session"
 
@@ -51,18 +52,29 @@ function isRoleSummary(value: unknown): value is RoleSummary {
   )
 }
 
+/** A non-empty Role set, the shape every session now stores. */
+function isRoleSummaryArray(value: unknown): value is RoleSummary[] {
+  return Array.isArray(value) && value.length > 0 && value.every(isRoleSummary)
+}
+
+/**
+ * Reads the tab-scoped session. A session persisted before Role sets existed
+ * carries a scalar `roleId`/`role` and no `roles` array; it is deliberately
+ * rejected (never coerced) so the User is asked to sign in again rather than
+ * have authorization derived from a stale scalar claim.
+ */
 function readPersistedSession(): PersistedSession | null {
   try {
     const raw = sessionStorage.getItem(SESSION_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw) as Partial<PersistedSession>
+    const user = parsed.user as Record<string, unknown> | undefined
     if (
       typeof parsed.token === "string" &&
-      typeof parsed.user?.id === "string" &&
-      typeof parsed.user?.name === "string" &&
-      typeof parsed.user?.email === "string" &&
-      typeof parsed.user?.roleId === "string" &&
-      isRoleSummary(parsed.user?.role)
+      typeof user?.id === "string" &&
+      typeof user.name === "string" &&
+      typeof user.email === "string" &&
+      isRoleSummaryArray(user.roles)
     ) {
       return parsed as PersistedSession
     }
@@ -140,8 +152,11 @@ function toSessionUser(user: PublicUser): SessionUser {
     id: user.id,
     name: user.name,
     email: user.email,
-    roleId: user.roleId,
-    role: user.role,
+    roles: user.roles.map((role) => ({
+      id: role.id,
+      title: role.title,
+      status: role.status,
+    })),
   }
 }
 
@@ -281,6 +296,6 @@ export const authProvider: AuthProvider = {
   },
 
   async getPermissions() {
-    return inMemoryUser?.roleId ?? null
+    return inMemoryUser ? roleIdsOf(inMemoryUser.roles) : null
   },
 }

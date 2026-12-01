@@ -1,5 +1,6 @@
 import type { AccessControlProvider } from "@refinedev/core"
-import { isAdministratorRole } from "@workspace/api/policy"
+import { isAdministratorRoles } from "@workspace/api/policy"
+import { roleIdsOf } from "@/utils/role-titles"
 import { ensureAuthUser } from "./auth-provider"
 
 /**
@@ -15,7 +16,9 @@ export const accessControlProvider: AccessControlProvider = {
   can: async ({ resource, action }) => {
     const user = await ensureAuthUser()
     if (!user) return { can: false }
-    if (isAdministratorRole(user.roleId)) return { can: true }
+    if (isAdministratorRoles(roleIdsOf(user.roles))) {
+      return { can: true }
+    }
     if (resource === "users" || resource === "roles") {
       return { can: action === "list" }
     }

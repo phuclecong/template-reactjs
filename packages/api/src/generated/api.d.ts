@@ -205,7 +205,7 @@ export interface paths {
         patch: operations["updateCurrentUser"];
         trace?: never;
     };
-    "/users/{id}/role": {
+    "/users/{id}/roles": {
         parameters: {
             query?: never;
             header?: never;
@@ -213,16 +213,16 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put?: never;
+        /**
+         * Replace a user's Role set (admin only)
+         * @description Atomically replaces the complete Role set held by a live User and returns the updated User. The set must be non-empty, contain no duplicate or unknown Role ids, and may not newly add an inactive Role. An inactive Role the User already holds may remain in the submitted set. A replacement that would leave zero holders of the Administrator System Role is rejected with 409 `last_administrator`, including a self-demotion when no other Administrator remains. A Deleted User returns 404. The change records the acting administrator as the User's last updater.
+         */
+        put: operations["updateUserRoles"];
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        /**
-         * Change a user's role (admin only)
-         * @description Changes the Role held by a live User; a Deleted User returns 404. Assigns a live, active Role: a Deleted Role cannot be assigned and is rejected with 400. Demoting the last live Administrator is forbidden. The change records the acting administrator as the User's last updater.
-         */
-        patch: operations["updateUserRole"];
+        patch?: never;
         trace?: never;
     };
     "/users/{id}": {
@@ -618,7 +618,7 @@ export interface components {
              */
             detail: string;
             /**
-             * @description Stable machine-readable code. One of validation_error, invalid_request, invalid_token, invalid_google_token, email_taken, invalid_credentials, unauthorized, forbidden, not_found, conflict, too_many_requests, internal_error. Google sign-in distinguishes invalid_google_token (401) from email_taken (409, a password-owned email that is never auto-linked).
+             * @description Stable machine-readable code. One of validation_error, invalid_request, empty_roles, duplicate_roles, unknown_role, inactive_role, last_administrator, invalid_token, invalid_google_token, email_taken, invalid_credentials, unauthorized, forbidden, not_found, conflict, too_many_requests, internal_error. Google sign-in distinguishes invalid_google_token (401) from email_taken (409, a password-owned email that is never auto-linked).
              * @example not_found
              */
             code?: string;
@@ -629,14 +629,14 @@ export interface components {
             title: string;
             status: components["schemas"]["RoleStatus"];
         };
+        /** @description A User holds a non-empty Role set. Responses expose every held Role as `roles`; there is no scalar Role field. */
         User: {
             id: string;
             name: string;
             /** Format: email */
             email: string;
-            /** @description The identity of the Role the User holds. */
-            roleId: string;
-            role: components["schemas"]["RoleSummary"];
+            /** @description Every Role the User holds, sorted by title. A User always holds at least one Role. */
+            roles: components["schemas"]["RoleSummary"][];
             /** @description Whether the User has a password. Server-derived and never writable; false for a User who signs in only with Google. */
             hasPassword: boolean;
             /**
@@ -698,9 +698,9 @@ export interface components {
             /** @description The User's display name. Trimmed before validation; an empty or whitespace-only value is rejected with 400. */
             name: string;
         };
-        UpdateRoleRequest: {
-            /** @description The identity of an existing, active, live Role to assign. Unknown, inactive, or Deleted Roles are rejected with 400. */
-            roleId: string;
+        UpdateUserRolesRequest: {
+            /** @description The complete set of Role ids the User should hold. Non-empty, with no duplicates. Every id must reference an existing Role, and any Role not already held must be active. Unknown ids, duplicate ids, and newly added inactive Roles are rejected with 400. */
+            roleIds: string[];
         };
         Task: {
             id: string;
@@ -1131,13 +1131,13 @@ export interface operations {
             query?: {
                 /** @description Case-insensitive substring match on the user's name or email. */
                 q?: string;
-                /** @description Exact match on the Role identity the User holds. */
+                /** @description Users holding this Role (any-of). */
                 roleId?: string;
                 /** @description Number of matching users to skip before returning results. Defaults to 0. */
                 _start?: number;
                 /** @description Exclusive upper bound on the result slice. When omitted, all matching users after `_start` are returned. */
                 _end?: number;
-                /** @description Field to sort by: `name`, `email`, `roleId`, or `createdAt`. Defaults to `name`. */
+                /** @description Field to sort by: `name`, `email`, or `createdAt`. Defaults to `name`. */
                 _sort?: string;
                 /** @description Sort direction. Defaults to `asc`. */
                 _order?: "asc" | "desc";
@@ -1209,7 +1209,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
         };
     };
-    updateUserRole: {
+    updateUserRoles: {
         parameters: {
             query?: never;
             header?: never;
@@ -1220,7 +1220,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["UpdateRoleRequest"];
+                "application/json": components["schemas"]["UpdateUserRolesRequest"];
             };
         };
         responses: {
@@ -1237,6 +1237,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     deleteUser: {

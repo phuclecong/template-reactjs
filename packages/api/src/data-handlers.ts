@@ -5,6 +5,7 @@ import {
   roles,
   taskImportRequestSchema,
   tasks,
+  userRoleIds,
   users,
   type RoleEntity,
   type RoleStatus,
@@ -24,7 +25,12 @@ import {
 } from "./dates"
 import { summarizeTasks } from "./dashboard"
 import { publishTaskLiveEvent } from "./live-events"
-import { isAdministratorRole, isSystemRole } from "./policy"
+import {
+  ADMIN_ROLE_ID,
+  holdsRole,
+  isAdministratorRoles,
+  isSystemRole,
+} from "./policy"
 import { TASK_IMPORT_MAX_BYTES, TASK_IMPORT_MAX_ROWS } from "./schemas"
 import {
   getUserByAccessToken,
@@ -138,7 +144,7 @@ function toPublicRole(role: RoleEntity): RoleEntity {
   }
 }
 
-const sortableUserFields = ["name", "email", "roleId", "createdAt"] as const
+const sortableUserFields = ["name", "email", "createdAt"] as const
 type SortableUserField = (typeof sortableUserFields)[number]
 
 function isSortableUserField(value: string | null): value is SortableUserField {
@@ -187,7 +193,7 @@ function listUsers(request: Request): Response {
     )
   }
   if (roleId) {
-    items = items.filter((user) => user.roleId === roleId)
+    items = items.filter((user) => userRoleIds(user).includes(roleId))
   }
 
   items.sort((a, b) => {
@@ -564,17 +570,105 @@ function getRole(request: Request, id: string | undefined): Response {
 const ROLE_TITLE_MAX = 100
 const ROLE_DESCRIPTION_MAX = 500
 
-/** Administrator access is holding the Administrator System Role. */
+/** Administrator access is holding the Administrator System Role in the set. */
 function isAdministrator(user: UserEntity): boolean {
-  return isAdministratorRole(user.roleId)
+  return isAdministratorRoles(userRoleIds(user))
 }
 
 function userHoldsRole(user: UserEntity, roleId: string): boolean {
-  return user.roleId === roleId
+  return userRoleIds(user).includes(roleId)
 }
 
 function isRoleReferenced(roleId: string): boolean {
   return users.all().some((user) => userHoldsRole(user, roleId))
+}
+
+type RoleSetValidation =
+  | { ok: true; roleIds: string[] }
+  | { ok: false; code: string; message: string; status: number }
+
+/**
+ * Validates a submitted whole-Role-set replacement against the target and the
+ * stored Roles. Pure: it reads the collections but never writes. The checks
+ * run in a fixed order so each rejection reports one stable code: malformed
+ * shape, empty, duplicate, unknown, then a newly added inactive Role. A Role
+ * the target already holds may stay even when inactive, so saving other
+ * changes never forces dropping it.
+ */
+function validateRoleSetSubmission(
+  raw: unknown,
+  target: UserEntity
+): RoleSetValidation {
+  if (
+    !Array.isArray(raw) ||
+    !raw.every((id): id is string => typeof id === "string" && id !== "")
+  ) {
+    return {
+      ok: false,
+      code: "invalid_request",
+      message: "roleIds must be an array of Role ids.",
+      status: 400,
+    }
+  }
+  if (raw.length === 0) {
+    return {
+      ok: false,
+      code: "empty_roles",
+      message: "A User must hold at least one Role.",
+      status: 400,
+    }
+  }
+  if (new Set(raw).size !== raw.length) {
+    return {
+      ok: false,
+      code: "duplicate_roles",
+      message: "Role ids must not contain duplicates.",
+      status: 400,
+    }
+  }
+
+  const heldRoleIds = new Set(userRoleIds(target))
+  const rolesById = new Map(roles.all().map((role) => [role.id, role]))
+  for (const roleId of raw) {
+    const role = rolesById.get(roleId)
+    if (!role) {
+      return {
+        ok: false,
+        code: "unknown_role",
+        message: `Role ${roleId} does not exist.`,
+        status: 400,
+      }
+    }
+    if (!heldRoleIds.has(roleId) && role.status !== "active") {
+      return {
+        ok: false,
+        code: "inactive_role",
+        message: "An inactive Role cannot be newly added to a User.",
+        status: 400,
+      }
+    }
+  }
+
+  return { ok: true, roleIds: raw }
+}
+
+/**
+ * True when writing `nextRoleIds` would remove the Administrator System Role
+ * from the target while no other User holds it. Any such write is refused,
+ * including an Administrator demoting themselves.
+ */
+function wouldRemoveLastAdministrator(
+  target: UserEntity,
+  nextRoleIds: readonly string[]
+): boolean {
+  if (!holdsRole(userRoleIds(target), ADMIN_ROLE_ID)) return false
+  if (holdsRole(nextRoleIds, ADMIN_ROLE_ID)) return false
+  return !users
+    .all()
+    .some(
+      (user) =>
+        user.id !== target.id && holdsRole(userRoleIds(user), ADMIN_ROLE_ID)
+    )
 }
 
 /** Finds a Role whose trimmed title matches case-insensitively. */
@@ -889,7 +983,7 @@ async function bulkDeleteRoles(request: Request): Promise<Response> {
   }
 
   // One pass over Users per action instead of one full scan per selected id.
-  const heldRoleIds = new Set(users.all().map((user) => user.roleId))
+  const heldRoleIds = new Set(users.all().flatMap((user) => userRoleIds(user)))
 
   let deleted = 0
   const failed: BulkFailure[] = []
@@ -1283,12 +1377,10 @@ export const dataHandlers = [
 
   http.get("*/api/users", ({ request }) => listUsers(request)),
 
-  http.patch("*/api/users/:id/role", async ({ request, params }) => {
-    const actor = getAuthUser(request)
-    if (!actor) return fail("unauthorized", "Authentication required.", 401)
-    if (!isAdministrator(actor)) {
-      return fail("forbidden", "Admin role required.", 403)
-    }
+  http.put("*/api/users/:id/roles", async ({ request, params }) => {
+    const guard = requireAdministrator(request)
+    if ("response" in guard) return guard.response
+
     const id = pathParam(params.id)
     const target = id
       ? users.findFirst((query) => query.where({ id }))
@@ -1296,24 +1388,32 @@ export const dataHandlers = [
     if (!target) return fail("not_found", "User not found.", 404)
 
     const body = await readJson(request)
-    const roleId = body?.roleId
-    if (typeof roleId !== "string" || roleId === "") {
-      return fail("invalid_request", "A roleId is required.", 400)
+    if (!body) return fail("invalid_request", "A JSON body is required.", 400)
+
+    // Validate everything before writing so a rejection never mutates.
+    const validation = validateRoleSetSubmission(body.roleIds, target)
+    if (!validation.ok) {
+      return fail(validation.code, validation.message, validation.status)
     }
-    const role = roles.findFirst((query) => query.where({ id: roleId }))
-    if (!role) {
-      return fail("invalid_request", "The role does not exist.", 400)
-    }
-    if (role.status !== "active") {
+    const roleIds = validation.roleIds
+
+    if (wouldRemoveLastAdministrator(target, roleIds)) {
       return fail(
-        "invalid_request",
-        "An inactive role cannot be assigned.",
-        400
+        "last_administrator",
+        "The last Administrator cannot be demoted; assign the Administrator Role to another User first.",
+        409
       )
     }
+
+    const now = new Date().toISOString()
     const updated = await users.update(target, {
       data(draft) {
-        draft.roleId = roleId
+        draft.roleIds = [...roleIds]
+        // The record becomes set-only; drop the legacy scalar so the two
+        // storage shapes cannot disagree.
+        delete draft.roleId
+        draft.updatedAt = now
+        draft.updatedBy = guard.actor.id
       },
       strict: true,
     })

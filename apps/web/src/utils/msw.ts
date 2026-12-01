@@ -3,6 +3,7 @@ import { dataHandlers } from "@workspace/api/data-handlers"
 import { createLiveHandlers } from "@workspace/api/live-handlers"
 import {
   ensureSeedRoles,
+  ensureSeedUsers,
   seedDb,
   tasks,
   users,
@@ -27,8 +28,11 @@ async function seedOnce(): Promise<void> {
   if (users.all().length === 0 && tasks.all().length === 0) {
     await seedDb()
   }
-  // Roles is a newer collection: a store persisted before Roles existed still
-  // has Users and Tasks, so seed Roles on their own rather than skipping.
+  // Roles and the seeded Users are newer seed entries: a store persisted before
+  // they existed still has Users and Tasks, so ensure each on its own rather
+  // than skipping. Both are idempotent per record and touch only what is
+  // missing, so a newer seed reaches an already-persisted store.
+  await ensureSeedUsers()
   await ensureSeedRoles()
 }
 

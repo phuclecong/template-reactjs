@@ -29,7 +29,7 @@ import { Textarea } from "@workspace/ui/components/textarea"
 import { useEnums } from "@workspace/shared-lib/hooks"
 
 import { track } from "@/observability"
-import { describeError } from "@/utils/http-error"
+import { describeError, errorCode } from "@/utils/http-error"
 import {
   createRoleFormSchema,
   emptyRoleFormValues,
@@ -45,16 +45,6 @@ export type RoleFormDrawerHandle = {
 
 type RoleFormSheetHandle = {
   open: (id?: string) => void
-}
-
-function errorCode(error: unknown): string | undefined {
-  if (!error || typeof error !== "object") return undefined
-  const candidate = error as {
-    code?: unknown
-    response?: { data?: { code?: unknown } }
-  }
-  const code = candidate.response?.data?.code ?? candidate.code
-  return typeof code === "string" ? code : undefined
 }
 
 /**

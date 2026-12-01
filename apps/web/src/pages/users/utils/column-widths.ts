@@ -9,7 +9,7 @@
 export const USER_COLUMN_WIDTHS = {
   name: 220,
   email: 300,
-  role: 160,
+  roles: 160,
   actions: 100,
 } as const
 

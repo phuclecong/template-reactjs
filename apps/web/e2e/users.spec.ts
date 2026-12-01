@@ -13,9 +13,12 @@ async function openUsers(page: Page) {
   await expect(page.getByRole("table")).toBeVisible()
 }
 
-test("admin assigns a Role by identity and deletes a user", async ({
-  page,
-}) => {
+async function openRolesPopover(page: Page, name: string) {
+  await page.getByRole("button", { name: `Roles for ${name}` }).click()
+  await expect(page.getByRole("dialog")).toBeVisible()
+}
+
+test("admin manages Role sets and deletes a user", async ({ page }) => {
   await login(page, "admin@example.com", "adminpass")
 
   // The sidebar footer shows the Role title, not a raw enum.
@@ -25,26 +28,37 @@ test("admin assigns a Role by identity and deletes a user", async ({
 
   await openUsers(page)
 
-  // Both seeded users render with their Role titles.
-  await expect(page.getByRole("cell", { name: "John Doe Admin" })).toBeVisible()
-  await expect(page.getByRole("cell", { name: "Alice Member" })).toBeVisible()
-  await expect(page.getByLabel("Role for John Doe Admin")).toContainText(
+  // All seeded users render with one chip per held Role.
+  await expect(page.getByRole("cell", { name: "John Doe Admin", exact: true })).toBeVisible()
+  await expect(page.getByRole("cell", { name: "Alice Member", exact: true })).toBeVisible()
+  await expect(page.getByRole("cell", { name: "Bob Multi", exact: true })).toBeVisible()
+  await expect(page.getByLabel("Roles for John Doe Admin")).toContainText(
     "Administrator"
   )
-  await expect(page.getByLabel("Role for Alice Member")).toContainText("Member")
+  await expect(page.getByLabel("Roles for Alice Member")).toContainText("Member")
+  // Bob Multi holds several Roles.
+  await expect(page.getByLabel("Roles for Bob Multi")).toContainText("Member")
+  await expect(page.getByLabel("Roles for Bob Multi")).toContainText("Manager")
 
-  // Inactive Roles are offered by identity but unavailable for assignment.
-  await page.getByLabel("Role for Alice Member").click()
-  await expect(page.getByRole("option", { name: "Writer" })).toHaveAttribute(
-    "aria-disabled",
-    "true"
-  )
+  // Add a Role: the held set and an active Role are checked, then saved once.
+  await openRolesPopover(page, "Alice Member")
+  await expect(page.getByRole("checkbox", { name: "Member" })).toBeChecked()
+  // An inactive Role the User does not hold is not offered.
+  await expect(page.getByRole("checkbox", { name: "Writer" })).toHaveCount(0)
+  await page.getByRole("checkbox", { name: "Manager" }).click()
+  await page.getByRole("button", { name: "Save" }).click()
+  await expect(page.getByText("Roles updated")).toBeVisible()
+  await expect(page.getByLabel("Roles for Alice Member")).toContainText("Member")
+  await expect(page.getByLabel("Roles for Alice Member")).toContainText("Manager")
 
-  // Promote Alice Member to Administrator; the trigger reflects the new title.
-  await page.getByRole("option", { name: "Administrator", exact: true }).click()
-  await expect(page.getByText("Role updated")).toBeVisible()
-  await expect(page.getByLabel("Role for Alice Member")).toContainText(
-    "Administrator"
+  // Remove a Role: unchecking Member leaves the remaining Role in place.
+  await openRolesPopover(page, "Alice Member")
+  await page.getByRole("checkbox", { name: "Member" }).click()
+  await page.getByRole("button", { name: "Save" }).click()
+  await expect(page.getByText("Roles updated")).toBeVisible()
+  await expect(page.getByLabel("Roles for Alice Member")).toContainText("Manager")
+  await expect(page.getByLabel("Roles for Alice Member")).not.toContainText(
+    "Member"
   )
 
   // Delete Alice Member.
@@ -55,13 +69,14 @@ test("admin assigns a Role by identity and deletes a user", async ({
   await dialog.getByRole("button", { name: "Delete" }).click()
 
   await expect(page.getByText("User deleted")).toBeVisible()
-  await expect(page.getByRole("cell", { name: "Alice Member" })).toHaveCount(0)
+  await expect(page.getByRole("cell", { name: "Alice Member", exact: true })).toHaveCount(0)
   // The page was smaller than the page size, so the row model itself shrinks;
   // a missing mounted row alone is not proof once rows can virtualize away.
-  await expectLogicalRowCount(page, 1)
+  // Admin and Bob Multi remain after Alice is deleted.
+  await expectLogicalRowCount(page, 2)
 })
 
-test("filters users by Role identity and clears the filter", async ({
+test("filters users by any held Role and clears the filter", async ({
   page,
 }) => {
   await login(page, "admin@example.com", "adminpass")
@@ -82,8 +97,11 @@ test("filters users by Role identity and clears the filter", async ({
   await page.getByRole("option", { name: "Member" }).click()
 
   await expect(page).toHaveURL(/roleId=rol_member/)
-  await expect(page.getByRole("cell", { name: "Alice Member" })).toBeVisible()
-  await expect(page.getByRole("cell", { name: "John Doe Admin" })).toHaveCount(
+  // Member is shared: both Alice (Member only) and Bob (Member + Manager)
+  // match, while the Administrator is excluded.
+  await expect(page.getByRole("cell", { name: "Alice Member", exact: true })).toBeVisible()
+  await expect(page.getByRole("cell", { name: "Bob Multi", exact: true })).toBeVisible()
+  await expect(page.getByRole("cell", { name: "John Doe Admin", exact: true })).toHaveCount(
     0
   )
 
@@ -92,8 +110,24 @@ test("filters users by Role identity and clears the filter", async ({
   await page.getByRole("button", { name: "Clear", exact: true }).click()
 
   await expect(page).not.toHaveURL(/roleId=/)
-  await expect(page.getByRole("cell", { name: "John Doe Admin" })).toBeVisible()
-  await expect(page.getByRole("cell", { name: "Alice Member" })).toBeVisible()
+  await expect(page.getByRole("cell", { name: "John Doe Admin", exact: true })).toBeVisible()
+  await expect(page.getByRole("cell", { name: "Alice Member", exact: true })).toBeVisible()
+
+  // Bob is the only holder of Manager among his other Roles.
+  await roleInput.click()
+  await roleInput.fill("man")
+  await page.getByRole("option", { name: "Manager" }).click()
+
+  await expect(page).toHaveURL(/roleId=rol_manager/)
+  await expect(page.getByRole("cell", { name: "Bob Multi", exact: true })).toBeVisible()
+  await expect(page.getByRole("cell", { name: "Alice Member", exact: true })).toHaveCount(0)
+  await expect(page.getByRole("cell", { name: "John Doe Admin", exact: true })).toHaveCount(
+    0
+  )
+
+  await page.getByRole("button", { name: "Clear", exact: true }).click()
+  await expect(page).not.toHaveURL(/roleId=/)
+  await expect(page.getByRole("cell", { name: "Alice Member", exact: true })).toBeVisible()
 })
 
 test("filters users by an inactive Role identity", async ({ page }) => {
@@ -114,23 +148,28 @@ test("filters users by an inactive Role identity", async ({ page }) => {
   ).toBeVisible()
 })
 
-test("member sees the users list read-only with Role titles", async ({
+test("member sees the users list read-only with every held Role", async ({
   page,
 }) => {
   await login(page, "member@example.com", "memberpass")
   await openUsers(page)
 
-  // The list renders for a member, including the Role titles…
-  await expect(page.getByRole("cell", { name: "John Doe Admin" })).toBeVisible()
-  await expect(page.getByRole("cell", { name: "Alice Member" })).toBeVisible()
+  // The list renders for a member, including one chip per held Role…
+  await expect(page.getByRole("cell", { name: "John Doe Admin", exact: true })).toBeVisible()
+  await expect(page.getByRole("cell", { name: "Alice Member", exact: true })).toBeVisible()
+  await expect(page.getByRole("cell", { name: "Bob Multi", exact: true })).toBeVisible()
   await expect(
     page.getByRole("cell", { name: "Administrator", exact: true })
   ).toBeVisible()
+  // Bob shows both of his Roles.
   await expect(
-    page.getByRole("cell", { name: "Member", exact: true })
+    rowByText(page, "Bob Multi").getByText("Member", { exact: true })
+  ).toBeVisible()
+  await expect(
+    rowByText(page, "Bob Multi").getByText("Manager", { exact: true })
   ).toBeVisible()
 
   // …but role changes and deletes are hidden.
-  await expect(page.getByLabel("Role for Alice Member")).toHaveCount(0)
+  await expect(page.getByRole("button", { name: /^Roles for / })).toHaveCount(0)
   await expect(page.getByRole("button", { name: "Delete" })).toHaveCount(0)
 })

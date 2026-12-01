@@ -17,3 +17,14 @@ export function describeError(error: unknown): string | undefined {
   }
   return undefined
 }
+
+/** Reads the stable machine-readable error code from a rejection. */
+export function errorCode(error: unknown): string | undefined {
+  if (!error || typeof error !== "object") return undefined
+  const candidate = error as {
+    code?: unknown
+    response?: { data?: { code?: unknown } }
+  }
+  const code = candidate.response?.data?.code ?? candidate.code
+  return typeof code === "string" ? code : undefined
+}

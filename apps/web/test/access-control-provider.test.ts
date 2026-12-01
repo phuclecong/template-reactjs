@@ -7,13 +7,16 @@ import { accessControlProvider } from "@/providers/access-control-provider"
 
 const ensureAuthUserMock = vi.mocked(ensureAuthUser)
 
-function user(roleId: string) {
+function user(roleIds: string[]) {
   return {
     id: "usr_test",
     name: "Test User",
     email: "test@example.com",
-    roleId,
-    role: { id: roleId, title: "Role", status: "active" as const },
+    roles: roleIds.map((id) => ({
+      id,
+      title: id,
+      status: "active" as const,
+    })),
   }
 }
 
@@ -27,19 +30,35 @@ beforeEach(() => {
 
 describe("accessControlProvider: tasks import", () => {
   it("allows an Administrator to import tasks", async () => {
-    ensureAuthUserMock.mockResolvedValue(user("rol_admin"))
+    ensureAuthUserMock.mockResolvedValue(user(["rol_admin"]))
+
+    await expect(can("tasks", "import")).resolves.toEqual({ can: true })
+  })
+
+  it("derives Administrator capability from holding admin among several Roles", async () => {
+    ensureAuthUserMock.mockResolvedValue(
+      user(["rol_member", "rol_manager", "rol_admin"])
+    )
 
     await expect(can("tasks", "import")).resolves.toEqual({ can: true })
   })
 
   it("denies a member importing tasks", async () => {
-    ensureAuthUserMock.mockResolvedValue(user("rol_member"))
+    ensureAuthUserMock.mockResolvedValue(user(["rol_member"]))
+
+    await expect(can("tasks", "import")).resolves.toEqual({ can: false })
+  })
+
+  it("does not escalate a multi-Role non-administrator", async () => {
+    ensureAuthUserMock.mockResolvedValue(
+      user(["rol_member", "rol_manager"])
+    )
 
     await expect(can("tasks", "import")).resolves.toEqual({ can: false })
   })
 
   it("still allows a member to list tasks", async () => {
-    ensureAuthUserMock.mockResolvedValue(user("rol_member"))
+    ensureAuthUserMock.mockResolvedValue(user(["rol_member"]))
 
     await expect(can("tasks", "list")).resolves.toEqual({ can: true })
   })

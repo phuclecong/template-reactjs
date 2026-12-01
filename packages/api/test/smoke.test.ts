@@ -10,6 +10,7 @@ import {
 } from "vitest"
 import { setupServer } from "msw/node"
 import {
+  ensureSeedUsers,
   handlers,
   latestPendingResetToken,
   resetDb,
@@ -18,7 +19,7 @@ import {
   users,
   type TokenClaims,
 } from "../src/index"
-import { signToken } from "../src/auth"
+import { signToken, verifyToken } from "../src/auth"
 import {
   subscribeToTaskLiveEvents,
   type TaskLiveEvent,
@@ -76,7 +77,7 @@ async function createGoogleOnlyUser(): Promise<void> {
     id: "usr_google_only",
     name: "Grace Google",
     email: "google@example.com",
-    roleId: "rol_member",
+    roleIds: ["rol_member"],
     password: null,
     googleSub: "google-sub-123",
     createdAt: "2026-01-01T00:00:00.000Z",
@@ -118,9 +119,8 @@ interface GoogleAuthBody {
     id: string
     name: string
     email: string
-    roleId: string
     hasPassword: boolean
-    role: { id: string; title: string; status: string }
+    roles: Array<{ id: string; title: string; status: string }>
   }
 }
 
@@ -161,19 +161,17 @@ describe("auth", () => {
       user: {
         id: string
         email: string
-        roleId: string
         hasPassword: boolean
-        role: { id: string; title: string; status: string }
+        roles: Array<{ id: string; title: string; status: string }>
       }
     }
     expect(registered.accessToken).toBeTruthy()
     expect(registered.refreshToken).toBeTruthy()
-    expect(registered.user.roleId).toBe("rol_member")
-    expect(registered.user.role).toEqual({
-      id: "rol_member",
-      title: "Member",
-      status: "active",
-    })
+    expect(registered.user).not.toHaveProperty("roleId")
+    expect(registered.user).not.toHaveProperty("role")
+    expect(registered.user.roles).toEqual([
+      { id: "rol_member", title: "Member", status: "active" },
+    ])
     expect(registered.user.email).toBe("new@example.com")
     expect(registered.user.hasPassword).toBe(true)
 
@@ -184,16 +182,35 @@ describe("auth", () => {
     expect(loginRes.status).toBe(200)
     const loggedIn = (await loginRes.json()) as {
       user: {
-        roleId: string
         hasPassword: boolean
-        role: { id: string; title: string }
+        roles: Array<{ id: string; title: string }>
       }
     }
-    expect(loggedIn.user.roleId).toBe("rol_member")
     expect(loggedIn.user.hasPassword).toBe(true)
-    expect(loggedIn.user.role).toMatchObject({
-      id: "rol_member",
-      title: "Member",
+    expect(loggedIn.user.roles).toEqual([
+      { id: "rol_member", title: "Member", status: "active" },
+    ])
+  })
+
+  it("issues access tokens carrying only the Role id array", async () => {
+    const { accessToken } = await login("member@example.com", "memberpass")
+
+    const claims = verifyToken(accessToken)
+    expect(claims).toMatchObject({
+      sub: "usr_member",
+      roleIds: ["rol_member"],
+      type: "access",
+    })
+    expect(claims).not.toHaveProperty("roleId")
+  })
+
+  it("issues a seeded multi-Role User's access token with the Role id array", async () => {
+    const { accessToken } = await login("bob@example.com", "bobpass")
+
+    expect(verifyToken(accessToken)).toMatchObject({
+      sub: "usr_bob",
+      roleIds: ["rol_member", "rol_manager"],
+      type: "access",
     })
   })
 
@@ -240,15 +257,13 @@ describe("auth", () => {
     const data = (await res.json()) as {
       accessToken: string
       refreshToken: string
-      user: { roleId: string; role: { id: string; title: string } }
+      user: { roles: Array<{ id: string; title: string; status: string }> }
     }
     expect(data.accessToken).toBeTruthy()
     expect(data.refreshToken).toBeTruthy()
-    expect(data.user.roleId).toBe("rol_member")
-    expect(data.user.role).toMatchObject({
-      id: "rol_member",
-      title: "Member",
-    })
+    expect(data.user.roles).toEqual([
+      { id: "rol_member", title: "Member", status: "active" },
+    ])
   })
 
   it("logs out", async () => {
@@ -280,9 +295,8 @@ describe("google auth", () => {
     expect(body.user).toMatchObject({
       name: "Grace Google",
       email: "google@example.com",
-      roleId: "rol_member",
       hasPassword: false,
-      role: { id: "rol_member", title: "Member", status: "active" },
+      roles: [{ id: "rol_member", title: "Member", status: "active" }],
     })
     // The Google subject is stored, never published.
     expect(body.user).not.toHaveProperty("googleSub")
@@ -296,7 +310,10 @@ describe("google auth", () => {
       email: "google@example.com",
       name: "Grace Google",
       hasPassword: false,
+      roles: [{ id: "rol_member", title: "Member", status: "active" }],
     })
+    expect(profile).not.toHaveProperty("roleId")
+    expect(profile).not.toHaveProperty("role")
     expect(profile).not.toHaveProperty("googleSub")
   })
 
@@ -307,7 +324,7 @@ describe("google auth", () => {
     expect(first.response.status).toBe(200)
     expect(second.response.status).toBe(200)
     expect(second.body.user?.id).toBe(first.body.user?.id)
-    expect(await listUsersCount()).toBe(3)
+    expect(await listUsersCount()).toBe(4)
   })
 
   it("accepts a real three-segment GIS-style JWT by decoding its payload", async () => {
@@ -332,7 +349,7 @@ describe("google auth", () => {
       },
     })
     expect(registered.status).toBe(201)
-    expect(await listUsersCount()).toBe(3)
+    expect(await listUsersCount()).toBe(4)
 
     const { response, body } = await signInWithGoogle(
       googleIdToken(
@@ -356,7 +373,7 @@ describe("google auth", () => {
       body: { email: "owner@example.com", password: "secret" },
     })
     expect(passwordLogin.status).toBe(200)
-    expect(await listUsersCount()).toBe(3)
+    expect(await listUsersCount()).toBe(4)
     const again = await signInWithGoogle(
       googleIdToken(
         validGoogleClaims({
@@ -375,7 +392,7 @@ describe("google auth", () => {
       expect(body).toMatchObject({ code: "invalid_request" })
       expect(body.accessToken).toBeUndefined()
     }
-    expect(await listUsersCount()).toBe(2)
+    expect(await listUsersCount()).toBe(3)
   })
 
   it("rejects undecodable and claimless tokens with 401 invalid_google_token", async () => {
@@ -402,7 +419,7 @@ describe("google auth", () => {
       expect(body.accessToken).toBeUndefined()
       expect(body.user).toBeUndefined()
     }
-    expect(await listUsersCount()).toBe(2)
+    expect(await listUsersCount()).toBe(3)
   })
 
   it("rejects an expired token with 401 invalid_google_token", async () => {
@@ -416,7 +433,7 @@ describe("google auth", () => {
 
     expect(response.status).toBe(401)
     expect(body).toMatchObject({ code: "invalid_google_token" })
-    expect(await listUsersCount()).toBe(2)
+    expect(await listUsersCount()).toBe(3)
   })
 
   it("rejects an unverified email with 401 invalid_google_token", async () => {
@@ -427,7 +444,7 @@ describe("google auth", () => {
       expect(response.status).toBe(401)
       expect(body).toMatchObject({ code: "invalid_google_token" })
     }
-    expect(await listUsersCount()).toBe(2)
+    expect(await listUsersCount()).toBe(3)
   })
 
   it("preserves an edited name across a later Google sign-in", async () => {
@@ -455,20 +472,18 @@ describe("google auth", () => {
       "adminpass"
     )
 
-    const changed = await api(`/api/users/${id}/role`, {
-      method: "PATCH",
+    const changed = await api(`/api/users/${id}/roles`, {
+      method: "PUT",
       token: adminToken,
-      body: { roleId: "rol_admin" },
+      body: { roleIds: ["rol_admin"] },
     })
     expect(changed.status).toBe(200)
 
     const again = await signInWithGoogle(googleIdToken(validGoogleClaims()))
     expect(again.body.user?.id).toBe(id)
-    expect(again.body.user?.roleId).toBe("rol_admin")
-    expect(again.body.user?.role).toMatchObject({
-      id: "rol_admin",
-      title: "Administrator",
-    })
+    expect(again.body.user?.roles).toEqual([
+      { id: "rol_admin", title: "Administrator", status: "active" },
+    ])
   })
 
   it("provisions a fresh User after a Google-created User is deleted", async () => {
@@ -495,7 +510,7 @@ describe("google auth", () => {
     expect(again.response.status).toBe(200)
     expect(again.body.user?.id).not.toBe(id)
     expect(again.body.user?.id).toMatch(/^usr_/)
-    expect(await listUsersCount()).toBe(3)
+    expect(await listUsersCount()).toBe(4)
   })
 
   it("adopts a password through reset, revoking Google sessions, and keeps Google sign-in", async () => {
@@ -723,7 +738,7 @@ describe("password reset", () => {
     // predate the password version, so both sides default to zero.
     const legacy = signToken({
       sub: "usr_member",
-      roleId: "rol_member",
+      roleIds: ["rol_member"],
       type: "access",
     })
     const res = await api("/api/users/me", { token: legacy })
@@ -731,10 +746,45 @@ describe("password reset", () => {
     expect(((await res.json()) as { id: string }).id).toBe("usr_member")
   })
 
+  it("rejects a pre-change token that carries no Role set claim", async () => {
+    // Claims signed before the Role set existed carry a scalar `roleId` and no
+    // `roleIds`; they must not resolve, so the holder is asked to sign in
+    // again rather than have authorization derived from a stale claim.
+    const token = signToken({
+      sub: "usr_member",
+      roleId: "rol_member",
+      type: "access",
+    } as unknown as TokenClaims)
+    expect(verifyToken(token)).toBeNull()
+    expect((await api("/api/users/me", { token })).status).toBe(401)
+  })
+
+  it("rejects a token whose Role set claim is empty", async () => {
+    // Every User holds at least one Role, so an empty set is malformed rather
+    // than a valid member-equivalent identity.
+    const token = signToken({
+      sub: "usr_member",
+      roleIds: [],
+      type: "access",
+    })
+    expect(verifyToken(token)).toBeNull()
+    expect((await api("/api/users/me", { token })).status).toBe(401)
+  })
+
+  it("rejects a token whose Role set claim is not an array", async () => {
+    const token = signToken({
+      sub: "usr_member",
+      roleIds: "rol_member",
+      type: "access",
+    } as unknown as TokenClaims)
+    expect(verifyToken(token)).toBeNull()
+    expect((await api("/api/users/me", { token })).status).toBe(401)
+  })
+
   it("rejects a token whose password version is malformed", async () => {
     const malformedAccess = signToken({
       sub: "usr_member",
-      roleId: "rol_member",
+      roleIds: ["rol_member"],
       type: "access",
       passwordVersion: "1",
     } as unknown as TokenClaims)
@@ -744,7 +794,7 @@ describe("password reset", () => {
 
     const malformedRefresh = signToken({
       sub: "usr_member",
-      roleId: "rol_member",
+      roleIds: ["rol_member"],
       type: "refresh",
       passwordVersion: null,
     } as unknown as TokenClaims)
@@ -833,37 +883,208 @@ describe("users", () => {
     expect(res.status).toBe(401)
   })
 
-  it("lists users with a role id and embedded summary, without passwords", async () => {
+  it("lists users with the Role set and no scalar Role or password", async () => {
     const { accessToken } = await login("admin@example.com", "adminpass")
     const res = await api("/api/users", { token: accessToken })
     expect(res.status).toBe(200)
     const list = (await res.json()) as Array<{
       id: string
       email: string
-      roleId: string
       hasPassword: boolean
-      role: { id: string; title: string; status: string }
+      roles: Array<{ id: string; title: string; status: string }>
       password?: unknown
+      roleId?: unknown
+      role?: unknown
     }>
-    expect(list.length).toBe(2)
+    expect(list.length).toBe(3)
     const admin = list.find((user) => user.id === "usr_admin")
     expect(admin).toMatchObject({
-      roleId: "rol_admin",
-      role: { id: "rol_admin", title: "Administrator", status: "active" },
+      roles: [{ id: "rol_admin", title: "Administrator", status: "active" }],
     })
     const member = list.find((user) => user.id === "usr_member")
     expect(member).toMatchObject({
-      roleId: "rol_member",
-      role: { id: "rol_member", title: "Member", status: "active" },
+      roles: [{ id: "rol_member", title: "Member", status: "active" }],
+    })
+    // Bob Multi holds both Member and Manager; the set is sorted by title.
+    const bob = list.find((user) => user.id === "usr_bob")
+    expect(bob).toMatchObject({
+      email: "bob@example.com",
+      roles: [
+        { id: "rol_manager", title: "Manager", status: "active" },
+        { id: "rol_member", title: "Member", status: "active" },
+      ],
     })
     for (const user of list) {
       expect(user).not.toHaveProperty("password")
+      expect(user).not.toHaveProperty("roleId")
+      expect(user).not.toHaveProperty("role")
       expect(user.hasPassword).toBe(true)
-      expect(typeof user.roleId).toBe("string")
-      expect(typeof user.role.id).toBe("string")
-      expect(typeof user.role.title).toBe("string")
-      expect(["active", "inactive"]).toContain(user.role.status)
+      expect(user.roles.length).toBeGreaterThan(0)
+      expect(user.roles).toEqual(
+        [...user.roles].sort((a, b) => a.title.localeCompare(b.title))
+      )
     }
+  })
+
+  it("projects a stored Role set as summaries sorted by title", async () => {
+    await users.create({
+      id: "usr_multi",
+      name: "Multi Role",
+      email: "multi@example.com",
+      roleIds: ["rol_member", "rol_admin"],
+      password: "multipass",
+      createdAt: "2026-01-01T00:00:00.000Z",
+    })
+
+    const { accessToken } = await login("admin@example.com", "adminpass")
+    const res = await api("/api/users", { token: accessToken })
+    expect(res.status).toBe(200)
+    const list = (await res.json()) as Array<{
+      id: string
+      roles: Array<{ id: string; title: string; status: string }>
+      roleId?: unknown
+      role?: unknown
+    }>
+    const multi = list.find((user) => user.id === "usr_multi")
+    expect(multi).not.toHaveProperty("roleId")
+    expect(multi).not.toHaveProperty("role")
+    // The set is sorted by title, not storage order.
+    expect(multi?.roles.map((role) => role.title)).toEqual([
+      "Administrator",
+      "Member",
+    ])
+  })
+
+  it("breaks Role summary title ties deterministically by id", async () => {
+    // Role titles are unique through the API, but a legacy or hand-edited
+    // store could collide. Sorting still has to be deterministic.
+    await roles.create({
+      id: "rol_tie_b",
+      title: "Twin",
+      description: null,
+      status: "active",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    })
+    await roles.create({
+      id: "rol_tie_a",
+      title: "Twin",
+      description: null,
+      status: "active",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    })
+    await users.create({
+      id: "usr_tie",
+      name: "Tie Holder",
+      email: "tie@example.com",
+      roleIds: ["rol_tie_b", "rol_tie_a"],
+      password: "tiepass",
+      createdAt: "2026-01-01T00:00:00.000Z",
+    })
+
+    const { accessToken } = await login("admin@example.com", "adminpass")
+    const res = await api("/api/users?q=tie", { token: accessToken })
+    expect(res.status).toBe(200)
+    const list = (await res.json()) as Array<{
+      id: string
+      roles: Array<{ id: string; title: string }>
+    }>
+    expect(list[0]?.roles.map((role) => role.id)).toEqual([
+      "rol_tie_a",
+      "rol_tie_b",
+    ])
+  })
+
+  it("normalizes a legacy scalar Role record to a one-element Role set on read", async () => {
+    await users.create({
+      id: "usr_legacy_scalar",
+      name: "Legacy Scalar",
+      email: "legacy@example.com",
+      roleId: "rol_manager",
+      password: "legacypass",
+      createdAt: "2026-01-01T00:00:00.000Z",
+    })
+
+    const { accessToken } = await login("legacy@example.com", "legacypass")
+    // The stored scalar normalizes to a one-element token claim.
+    expect(verifyToken(accessToken)).toMatchObject({
+      sub: "usr_legacy_scalar",
+      roleIds: ["rol_manager"],
+    })
+
+    const me = await api("/api/users/me", { token: accessToken })
+    expect(me.status).toBe(200)
+    const profile = (await me.json()) as Record<string, unknown> & {
+      roles: Array<{ id: string; title: string; status: string }>
+    }
+    // The Role set is the normalized one-element array, never a scalar field.
+    expect(profile.roles).toEqual([
+      { id: "rol_manager", title: "Manager", status: "active" },
+    ])
+    expect(profile).not.toHaveProperty("roleId")
+    expect(profile).not.toHaveProperty("role")
+    expect(Array.isArray(profile.roles)).toBe(true)
+
+    const { accessToken: adminToken } = await login(
+      "admin@example.com",
+      "adminpass"
+    )
+    const listRes = await api("/api/users?roleId=rol_manager", {
+      token: adminToken,
+    })
+    const list = (await listRes.json()) as Array<{
+      id: string
+      roles: Array<{ id: string }>
+    }>
+    expect(list.map((user) => user.id)).toContain("usr_legacy_scalar")
+    const legacyRow = list.find((user) => user.id === "usr_legacy_scalar")
+    expect(legacyRow?.roles).toEqual([
+      { id: "rol_manager", title: "Manager", status: "active" },
+    ])
+  })
+
+  it("seeds Users with Role id arrays instead of the legacy scalar", async () => {
+    const admin = users.findFirst((query) => query.where({ id: "usr_admin" }))
+    const member = users.findFirst((query) => query.where({ id: "usr_member" }))
+    const bob = users.findFirst((query) => query.where({ id: "usr_bob" }))
+
+    expect(admin?.roleIds).toEqual(["rol_admin"])
+    expect(admin?.roleId).toBeUndefined()
+    expect(member?.roleIds).toEqual(["rol_member"])
+    expect(member?.roleId).toBeUndefined()
+    expect(bob?.roleIds).toEqual(["rol_member", "rol_manager"])
+    expect(bob?.roleId).toBeUndefined()
+  })
+
+  it("ensures the seeded Users on a non-empty store without touching others", async () => {
+    // Simulate a store persisted before the seeded Users existed: one custom
+    // User is present and the demo Users are absent. `ensureSeedUsers` must add
+    // each missing seed independently and leave the custom User alone.
+    users.clear()
+    await users.create({
+      id: "usr_custom",
+      name: "Custom User",
+      email: "custom@example.com",
+      roleIds: ["rol_member"],
+      password: "custompass",
+      createdAt: "2026-01-01T00:00:00.000Z",
+    })
+
+    await ensureSeedUsers()
+
+    const admin = users.findFirst((query) => query.where({ id: "usr_admin" }))
+    const member = users.findFirst((query) => query.where({ id: "usr_member" }))
+    const bob = users.findFirst((query) => query.where({ id: "usr_bob" }))
+    const custom = users.findFirst((query) => query.where({ id: "usr_custom" }))
+    expect(admin?.email).toBe("admin@example.com")
+    expect(member?.email).toBe("member@example.com")
+    expect(bob?.email).toBe("bob@example.com")
+    expect(bob?.roleIds).toEqual(["rol_member", "rol_manager"])
+    expect(custom).toMatchObject({
+      email: "custom@example.com",
+      roleIds: ["rol_member"],
+    })
   })
 
   it("keeps describing an inactive Role a User already holds", async () => {
@@ -871,7 +1092,7 @@ describe("users", () => {
       id: "usr_inactive_holder",
       name: "Inactive Holder",
       email: "inactive@example.com",
-      roleId: "rol_writer",
+      roleIds: ["rol_writer"],
       password: "inactivepass",
       createdAt: "2026-01-01T00:00:00.000Z",
     })
@@ -883,31 +1104,42 @@ describe("users", () => {
     expect(res.status).toBe(200)
     const list = (await res.json()) as Array<{
       id: string
-      roleId: string
-      role: { id: string; title: string; status: string }
+      roles: Array<{ id: string; title: string; status: string }>
     }>
     expect(list).toHaveLength(1)
     expect(list[0]).toMatchObject({
       id: "usr_inactive_holder",
-      roleId: "rol_writer",
-      role: {
-        id: "rol_writer",
-        title: "Writer",
-        status: "inactive",
-      },
+      roles: [{ id: "rol_writer", title: "Writer", status: "inactive" }],
     })
   })
 
-  it("filters users by role identity", async () => {
+  it("filters users by role identity, matching every holder among other Roles", async () => {
     const { accessToken } = await login("admin@example.com", "adminpass")
 
+    // Member is shared: Alice holds it alone and Bob holds it with Manager.
     const members = await api("/api/users?roleId=rol_member", {
       token: accessToken,
     })
     expect(members.status).toBe(200)
-    expect(members.headers.get("x-total-count")).toBe("1")
-    const memberList = (await members.json()) as Array<{ id: string }>
-    expect(memberList.map((user) => user.id)).toEqual(["usr_member"])
+    expect(members.headers.get("x-total-count")).toBe("2")
+    const memberList = (await members.json()) as Array<{
+      id: string
+      roles: Array<{ id: string }>
+    }>
+    expect(memberList.map((user) => user.id)).toEqual(["usr_member", "usr_bob"])
+    for (const user of memberList) {
+      expect(user.roles.map((role) => role.id)).toContain("rol_member")
+    }
+
+    // Manager is held by Bob alongside Member; the filter is any-of, not the
+    // legacy scalar.
+    const managers = await api("/api/users?roleId=rol_manager", {
+      token: accessToken,
+    })
+    expect(managers.status).toBe(200)
+    expect(managers.headers.get("x-total-count")).toBe("1")
+    const managerList = (await managers.json()) as Array<{ id: string }>
+    expect(managerList.map((user) => user.id)).toEqual(["usr_bob"])
 
     const admins = await api("/api/users?roleId=rol_admin", {
       token: accessToken,
@@ -917,91 +1149,20 @@ describe("users", () => {
     expect(adminList.map((user) => user.id)).toEqual(["usr_admin"])
   })
 
-  it("sorts users by role identity", async () => {
+  it("ignores an unknown sort field and falls back to name", async () => {
     const { accessToken } = await login("admin@example.com", "adminpass")
-    const res = await api("/api/users?_sort=roleId&_order=asc", {
+    const res = await api("/api/users?_sort=roleId&_order=desc", {
       token: accessToken,
     })
     expect(res.status).toBe(200)
-    const list = (await res.json()) as Array<{ roleId: string }>
-    expect(list.map((user) => user.roleId)).toEqual(["rol_admin", "rol_member"])
-  })
-
-  it("forbids a member from changing a role (403)", async () => {
-    const { accessToken } = await login("member@example.com", "memberpass")
-    const res = await api("/api/users/usr_admin/role", {
-      method: "PATCH",
-      token: accessToken,
-      body: { roleId: "rol_member" },
-    })
-    expect(res.status).toBe(403)
-  })
-
-  it("lets an admin change a user's role by identity", async () => {
-    const { accessToken } = await login("admin@example.com", "adminpass")
-    const res = await api("/api/users/usr_member/role", {
-      method: "PATCH",
-      token: accessToken,
-      body: { roleId: "rol_admin" },
-    })
-    expect(res.status).toBe(200)
-    const updated = (await res.json()) as {
-      roleId: string
-      role: { id: string; title: string; status: string }
-    }
-    expect(updated.roleId).toBe("rol_admin")
-    expect(updated.role).toEqual({
-      id: "rol_admin",
-      title: "Administrator",
-      status: "active",
-    })
-  })
-
-  it("rejects an unknown role identity with 400", async () => {
-    const { accessToken } = await login("admin@example.com", "adminpass")
-    const res = await api("/api/users/usr_member/role", {
-      method: "PATCH",
-      token: accessToken,
-      body: { roleId: "rol_missing" },
-    })
-    expect(res.status).toBe(400)
-    expect(((await res.json()) as { code: string }).code).toBe(
-      "invalid_request"
-    )
-  })
-
-  it("rejects assigning an inactive role with 400", async () => {
-    const { accessToken } = await login("admin@example.com", "adminpass")
-    // Writer is seeded inactive.
-    const res = await api("/api/users/usr_member/role", {
-      method: "PATCH",
-      token: accessToken,
-      body: { roleId: "rol_writer" },
-    })
-    expect(res.status).toBe(400)
-    expect(((await res.json()) as { code: string }).code).toBe(
-      "invalid_request"
-    )
-  })
-
-  it("requires a role identity on the update request", async () => {
-    const { accessToken } = await login("admin@example.com", "adminpass")
-    const res = await api("/api/users/usr_member/role", {
-      method: "PATCH",
-      token: accessToken,
-      body: { role: "admin" },
-    })
-    expect(res.status).toBe(400)
-  })
-
-  it("returns 404 when changing the role of a missing user", async () => {
-    const { accessToken } = await login("admin@example.com", "adminpass")
-    const res = await api("/api/users/usr_missing/role", {
-      method: "PATCH",
-      token: accessToken,
-      body: { roleId: "rol_admin" },
-    })
-    expect(res.status).toBe(404)
+    const list = (await res.json()) as Array<{ id: string }>
+    // `roleId` is not a sortable field now that Users hold Role sets: the
+    // query falls back to the default name sort, descending as requested.
+    expect(list.map((user) => user.id)).toEqual([
+      "usr_admin",
+      "usr_bob",
+      "usr_member",
+    ])
   })
 
   it("forbids a member from deleting a user (403)", async () => {
@@ -1024,6 +1185,268 @@ describe("users", () => {
     const listRes = await api("/api/users", { token: accessToken })
     const list = (await listRes.json()) as Array<{ id: string }>
     expect(list.some((user) => user.id === "usr_member")).toBe(false)
+  })
+
+  describe("replace a user's Role set", () => {
+    interface RoleSetResponse {
+      id: string
+      roleIds?: undefined
+      roles: Array<{ id: string; title: string; status: string }>
+      updatedBy: string | null
+    }
+
+    it("replaces the whole set in one write and returns the updated user", async () => {
+      const { accessToken } = await login("admin@example.com", "adminpass")
+      const res = await api("/api/users/usr_member/roles", {
+        method: "PUT",
+        token: accessToken,
+        body: { roleIds: ["rol_member", "rol_developer", "rol_manager"] },
+      })
+      expect(res.status).toBe(200)
+      const updated = (await res.json()) as RoleSetResponse
+      expect(updated.id).toBe("usr_member")
+      // The response projects the Role summaries sorted by title.
+      expect(updated.roles).toEqual([
+        { id: "rol_developer", title: "Developer", status: "active" },
+        { id: "rol_manager", title: "Manager", status: "active" },
+        { id: "rol_member", title: "Member", status: "active" },
+      ])
+      expect(updated.updatedBy).toBe("usr_admin")
+
+      // The whole set replaces the stored set, not merges with it.
+      const stored = users.findFirst((query) =>
+        query.where({ id: "usr_member" })
+      )
+      expect(stored?.roleIds).toEqual([
+        "rol_member",
+        "rol_developer",
+        "rol_manager",
+      ])
+      expect(stored?.roleId).toBeUndefined()
+
+      // A follow-up read sees the persisted write.
+      const memberToken = (await login("member@example.com", "memberpass"))
+        .accessToken
+      const me = await api("/api/users/me", { token: memberToken })
+      expect(me.status).toBe(200)
+      const profile = (await me.json()) as {
+        roles: Array<{ id: string; title: string }>
+      }
+      expect(profile.roles.map((role) => role.id)).toEqual([
+        "rol_developer",
+        "rol_manager",
+        "rol_member",
+      ])
+    })
+
+    it("drops a legacy scalar Role when replacing the set", async () => {
+      await users.create({
+        id: "usr_legacy_write",
+        name: "Legacy Write",
+        email: "legacy-write@example.com",
+        roleId: "rol_member",
+        password: "legacypass",
+        createdAt: "2026-01-01T00:00:00.000Z",
+      })
+
+      const { accessToken } = await login("admin@example.com", "adminpass")
+      const res = await api("/api/users/usr_legacy_write/roles", {
+        method: "PUT",
+        token: accessToken,
+        body: { roleIds: ["rol_member", "rol_developer"] },
+      })
+      expect(res.status).toBe(200)
+
+      const stored = users.findFirst((query) =>
+        query.where({ id: "usr_legacy_write" })
+      )
+      expect(stored?.roleIds).toEqual(["rol_member", "rol_developer"])
+      // The record becomes set-only; the legacy scalar is dropped, not kept
+      // alongside the set.
+      expect(stored?.roleId).toBeUndefined()
+
+      const token = (await login("legacy-write@example.com", "legacypass"))
+        .accessToken
+      const me = await api("/api/users/me", { token })
+      // Role summaries are sorted by title: Developer before Member.
+      expect(
+        ((await me.json()) as { roles: Array<{ id: string }> }).roles.map(
+          (role) => role.id
+        )
+      ).toEqual(["rol_developer", "rol_member"])
+    })
+
+    it("rejects an empty or malformed Role set with 400", async () => {
+      const { accessToken } = await login("admin@example.com", "adminpass")
+
+      const empty = await api("/api/users/usr_member/roles", {
+        method: "PUT",
+        token: accessToken,
+        body: { roleIds: [] },
+      })
+      expect(empty.status).toBe(400)
+      expect(((await empty.json()) as { code: string }).code).toBe(
+        "empty_roles"
+      )
+
+      const missing = await api("/api/users/usr_member/roles", {
+        method: "PUT",
+        token: accessToken,
+        body: {},
+      })
+      expect(missing.status).toBe(400)
+      expect(((await missing.json()) as { code: string }).code).toBe(
+        "invalid_request"
+      )
+    })
+
+    it("rejects duplicate Role ids with 400", async () => {
+      const { accessToken } = await login("admin@example.com", "adminpass")
+      const res = await api("/api/users/usr_member/roles", {
+        method: "PUT",
+        token: accessToken,
+        body: { roleIds: ["rol_member", "rol_developer", "rol_member"] },
+      })
+      expect(res.status).toBe(400)
+      expect(((await res.json()) as { code: string }).code).toBe(
+        "duplicate_roles"
+      )
+    })
+
+    it("rejects unknown Role ids with 400", async () => {
+      const { accessToken } = await login("admin@example.com", "adminpass")
+      const res = await api("/api/users/usr_member/roles", {
+        method: "PUT",
+        token: accessToken,
+        body: { roleIds: ["rol_member", "rol_missing"] },
+      })
+      expect(res.status).toBe(400)
+      expect(((await res.json()) as { code: string }).code).toBe("unknown_role")
+    })
+
+    it("rejects a newly added inactive Role with 400", async () => {
+      const { accessToken } = await login("admin@example.com", "adminpass")
+      // Writer is seeded inactive and usr_member does not hold it.
+      const res = await api("/api/users/usr_member/roles", {
+        method: "PUT",
+        token: accessToken,
+        body: { roleIds: ["rol_member", "rol_writer"] },
+      })
+      expect(res.status).toBe(400)
+      expect(((await res.json()) as { code: string }).code).toBe(
+        "inactive_role"
+      )
+
+      // The rejection does not mutate the target.
+      expect(
+        users.findFirst((query) => query.where({ id: "usr_member" }))?.roleIds
+      ).toEqual(["rol_member"])
+    })
+
+    it("accepts an already-held inactive Role in the submitted set", async () => {
+      await users.create({
+        id: "usr_inactive_set",
+        name: "Inactive Set",
+        email: "inactive-set@example.com",
+        roleIds: ["rol_writer"],
+        password: "inactivepass",
+        createdAt: "2026-01-01T00:00:00.000Z",
+      })
+
+      const { accessToken } = await login("admin@example.com", "adminpass")
+      const res = await api("/api/users/usr_inactive_set/roles", {
+        method: "PUT",
+        token: accessToken,
+        body: { roleIds: ["rol_writer", "rol_member"] },
+      })
+      expect(res.status).toBe(200)
+      const updated = (await res.json()) as RoleSetResponse
+      expect(updated.roles).toEqual([
+        { id: "rol_member", title: "Member", status: "active" },
+        { id: "rol_writer", title: "Writer", status: "inactive" },
+      ])
+      expect(
+        users.findFirst((query) => query.where({ id: "usr_inactive_set" }))
+          ?.roleIds
+      ).toEqual(["rol_writer", "rol_member"])
+    })
+
+    it("rejects a set that would leave zero Administrators with 409", async () => {
+      const { accessToken } = await login("admin@example.com", "adminpass")
+      const res = await api("/api/users/usr_admin/roles", {
+        method: "PUT",
+        token: accessToken,
+        body: { roleIds: ["rol_member"] },
+      })
+      expect(res.status).toBe(409)
+      expect(((await res.json()) as { code: string }).code).toBe(
+        "last_administrator"
+      )
+
+      // The rejected write leaves the only Administrator untouched.
+      expect(
+        users.findFirst((query) => query.where({ id: "usr_admin" }))?.roleIds
+      ).toEqual(["rol_admin"])
+    })
+
+    it("allows self-demotion when another Administrator remains", async () => {
+      await users.create({
+        id: "usr_admin_two",
+        name: "Second Admin",
+        email: "admin2@example.com",
+        roleIds: ["rol_admin"],
+        password: "adminpass2",
+        createdAt: "2026-01-01T00:00:00.000Z",
+      })
+
+      const { accessToken } = await login("admin@example.com", "adminpass")
+      const res = await api("/api/users/usr_admin/roles", {
+        method: "PUT",
+        token: accessToken,
+        body: { roleIds: ["rol_member"] },
+      })
+      expect(res.status).toBe(200)
+      const updated = (await res.json()) as RoleSetResponse
+      expect(updated.roles).toEqual([
+        { id: "rol_member", title: "Member", status: "active" },
+      ])
+
+      expect(
+        users.findFirst((query) => query.where({ id: "usr_admin" }))?.roleIds
+      ).toEqual(["rol_member"])
+      expect(
+        users.findFirst((query) => query.where({ id: "usr_admin_two" }))
+          ?.roleIds
+      ).toEqual(["rol_admin"])
+    })
+
+    it("requires an Administrator and a live target", async () => {
+      const unauthenticated = await api("/api/users/usr_member/roles", {
+        method: "PUT",
+        body: { roleIds: ["rol_member"] },
+      })
+      expect(unauthenticated.status).toBe(401)
+
+      const memberToken = (await login("member@example.com", "memberpass"))
+        .accessToken
+      const forbidden = await api("/api/users/usr_member/roles", {
+        method: "PUT",
+        token: memberToken,
+        body: { roleIds: ["rol_member"] },
+      })
+      expect(forbidden.status).toBe(403)
+
+      const { accessToken: adminToken } = await login(
+        "admin@example.com",
+        "adminpass"
+      )
+      const missing = await api("/api/users/usr_missing/roles", {
+        method: "PUT",
+        token: adminToken,
+        body: { roleIds: ["rol_member"] },
+      })
+      expect(missing.status).toBe(404)
+    })
   })
 })
 
@@ -2476,7 +2899,7 @@ describe("role writes", () => {
         id: "usr_holder",
         name: "Role Holder",
         email: "holder@example.com",
-        roleId: "rol_developer",
+        roleIds: ["rol_developer"],
         password: "holderpass",
         createdAt: "2026-01-01T00:00:00.000Z",
       })
@@ -2685,7 +3108,7 @@ describe("role writes", () => {
         id: "usr_holder",
         name: "Role Holder",
         email: "holder@example.com",
-        roleId: "rol_leader",
+        roleIds: ["rol_leader"],
         password: "holderpass",
         createdAt: "2026-01-01T00:00:00.000Z",
       })
@@ -2694,7 +3117,9 @@ describe("role writes", () => {
         method: "POST",
         token: accessToken,
         body: {
-          ids: ["rol_manager", "rol_missing", "rol_admin", "rol_leader"],
+          // Manager is held by the seeded Bob Multi, so use Developer as the
+          // one deletable Role in this batch.
+          ids: ["rol_developer", "rol_missing", "rol_admin", "rol_leader"],
         },
       })
       expect(res.status).toBe(200)
@@ -2707,7 +3132,7 @@ describe("role writes", () => {
         ],
       })
       expect(
-        roles.findFirst((query) => query.where({ id: "rol_manager" }))
+        roles.findFirst((query) => query.where({ id: "rol_developer" }))
       ).toBeUndefined()
       expect(
         roles.findFirst((query) => query.where({ id: "rol_leader" }))
@@ -2782,7 +3207,7 @@ describe("password", () => {
     await createGoogleOnlyUser()
     const accessToken = signToken({
       sub: "usr_google_only",
-      roleId: "rol_member",
+      roleIds: ["rol_member"],
       type: "access",
     })
 
@@ -3291,15 +3716,16 @@ describe("current user profile", () => {
     expect(res.status).toBe(200)
 
     const profile = (await res.json()) as Record<string, unknown> & {
-      role: { id: string; title: string; status: string }
+      roles: Array<{ id: string; title: string; status: string }>
     }
     expect(profile).toMatchObject({
       id: "usr_member",
       name: "Alice Member",
       email: "member@example.com",
-      roleId: "rol_member",
-      role: { id: "rol_member", title: "Member", status: "active" },
+      roles: [{ id: "rol_member", title: "Member", status: "active" }],
     })
+    expect(profile).not.toHaveProperty("roleId")
+    expect(profile).not.toHaveProperty("role")
     expect(profile).not.toHaveProperty("password")
     expect(profile.hasPassword).toBe(true)
     expect(JSON.stringify(profile)).not.toContain("memberpass")

@@ -40,29 +40,48 @@ export const roleSummarySchema = z.object({
   status: roleStatusSchema,
 })
 
-export const userRecordSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  email: z.string().email(),
-  /** The identity of the Role the User holds; every User holds exactly one. */
-  roleId: z.string(),
-  // Null for a Google-only User provisioned by Google sign-in. A Password
-  // reset can set a first password later; legacy records always have one.
-  password: z.string().nullable(),
-  // The Google subject for a Federated identity. Stored only: it is never
-  // exposed by any public projection. Optional so legacy/seeded records stay
-  // valid.
-  googleSub: z.string().nullable().optional(),
-  // Optional while stored so seeded/legacy records stay valid; reads treat an
-  // absent version as zero. A Password reset bumps it to revoke old sessions.
-  passwordVersion: z.number().optional(),
-  createdAt: z.string(),
-  // Optional while stored so seeded/legacy records stay valid; responses fall
-  // back to `createdAt` and to null for the Audit actor fields.
-  updatedAt: z.string().optional(),
-  createdBy: z.string().nullable().optional(),
-  updatedBy: z.string().nullable().optional(),
-})
+export const userRecordSchema = z
+  .object({
+    id: z.string(),
+    name: z.string(),
+    email: z.string().email(),
+    /**
+     * The legacy scalar Role id. Accepted only so records persisted before Role
+     * sets existed remain readable; reads normalize it to a one-element set and
+     * the next write drops it. All new writes store `roleIds` instead.
+     */
+    roleId: z.string().optional(),
+    /**
+     * The Role ids the User holds. Non-empty; a User always holds at least one
+     * Role. New writes store the set here and omit the legacy scalar.
+     */
+    roleIds: z.array(z.string()).min(1).optional(),
+    // Null for a Google-only User provisioned by Google sign-in. A Password
+    // reset can set a first password later; legacy records always have one.
+    password: z.string().nullable(),
+    // The Google subject for a Federated identity. Stored only: it is never
+    // exposed by any public projection. Optional so legacy/seeded records stay
+    // valid.
+    googleSub: z.string().nullable().optional(),
+    // Optional while stored so seeded/legacy records stay valid; reads treat an
+    // absent version as zero. A Password reset bumps it to revoke old sessions.
+    passwordVersion: z.number().optional(),
+    createdAt: z.string(),
+    // Optional while stored so seeded/legacy records stay valid; responses fall
+    // back to `createdAt` and to null for the Audit actor fields.
+    updatedAt: z.string().optional(),
+    createdBy: z.string().nullable().optional(),
+    updatedBy: z.string().nullable().optional(),
+  })
+  .superRefine((user, ctx) => {
+    if (user.roleId === undefined && user.roleIds === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["roleId"],
+        message: "A User must store a roleId or a non-empty roleIds array.",
+      })
+    }
+  })
 
 /** How long a Reset token stays valid after it is requested. */
 export const RESET_TOKEN_TTL_MS = 30 * 60 * 1000
@@ -127,6 +146,19 @@ export type ResetTokenRecord = z.infer<typeof resetTokenRecordSchema>
 export type TaskRecord = z.infer<typeof taskRecordSchema>
 export type RoleRecord = z.infer<typeof roleRecordSchema>
 export type RoleSummary = z.infer<typeof roleSummarySchema>
+
+/**
+ * The Role ids a stored User holds, normalized from either storage shape. A
+ * legacy record with a scalar `roleId` reads as a one-element Role set; a newer
+ * record stores the set in `roleIds`. Returns a fresh array so callers cannot
+ * mutate stored data.
+ */
+export function userRoleIds(
+  user: Pick<UserRecord, "roleId" | "roleIds">
+): string[] {
+  if (user.roleIds && user.roleIds.length > 0) return [...user.roleIds]
+  return user.roleId === undefined ? [] : [user.roleId]
+}
 
 /**
  * The seven Task CSV columns, in file order, shared by Export and Import so the

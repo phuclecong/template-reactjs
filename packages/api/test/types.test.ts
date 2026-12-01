@@ -10,11 +10,16 @@ describe("generated client types", () => {
       id: string
       name: string
       email: string
-      roleId: string
-      role: { id: string; title: string; status: "active" | "inactive" }
+      roles: Array<{ id: string; title: string; status: "active" | "inactive" }>
       createdAt: string
       hasPassword: boolean
     }>()
+    // The Role set is the only Role field in the User response.
+    expectTypeOf<User>().not.toHaveProperty("roleId")
+    expectTypeOf<User>().not.toHaveProperty("role")
+    expectTypeOf<User["roles"]>().toEqualTypeOf<
+      Array<{ id: string; title: string; status: "active" | "inactive" }>
+    >()
 
     expectTypeOf<Task>().toHaveProperty("title")
     expectTypeOf<Task>().toHaveProperty("status")
@@ -41,16 +46,26 @@ describe("generated client types", () => {
     expectTypeOf<UpdateCurrentUser>().toHaveProperty("responses")
   })
 
-  it("matches the contract for user role assignment by identity", () => {
-    type UpdateRoleRequest = components["schemas"]["UpdateRoleRequest"]
+  it("matches the contract for the Role summary", () => {
     type RoleSummary = components["schemas"]["RoleSummary"]
 
-    expectTypeOf<UpdateRoleRequest>().toMatchTypeOf<{ roleId: string }>()
     expectTypeOf<RoleSummary>().toMatchTypeOf<{
       id: string
       title: string
       status: "active" | "inactive"
     }>()
+  })
+
+  it("matches the contract for replacing a user's Role set", () => {
+    type UpdateUserRolesRequest =
+      components["schemas"]["UpdateUserRolesRequest"]
+    type UpdateUserRoles = operations["updateUserRoles"]
+
+    expectTypeOf<UpdateUserRolesRequest>().toEqualTypeOf<{
+      roleIds: string[]
+    }>()
+    expectTypeOf<keyof UpdateUserRolesRequest>().toEqualTypeOf<"roleIds">()
+    expectTypeOf<UpdateUserRoles>().toHaveProperty("responses")
   })
 
   it("matches the contract for Role and RoleStatus", () => {

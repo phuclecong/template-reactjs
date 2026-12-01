@@ -18,17 +18,14 @@ import {
   CardHeader,
   CardTitle,
 } from "@workspace/ui/components/card"
-import {
-  Field,
-  FieldError,
-  FieldLabel,
-} from "@workspace/ui/components/field"
+import { Field, FieldError, FieldLabel } from "@workspace/ui/components/field"
 import { Input } from "@workspace/ui/components/input"
 
 import { ProfileSectionSkeleton } from "@/components/page-skeletons"
 import { updateSessionUser } from "@/providers/auth-provider"
 import { apiUrl } from "@/utils/api-url"
 import { describeError } from "@/utils/http-error"
+import { formatRoleTitles } from "@/utils/role-titles"
 import { ChangePasswordForm } from "./components/change-password-form"
 import {
   CURRENT_USER_QUERY_KEY,
@@ -63,10 +60,7 @@ function ProfileNameForm({ profile }: { profile: PublicUser }) {
         name: z
           .string()
           .refine((value) => value.trim().length > 0, t("validation.required"))
-          .refine(
-            (value) => value.trim().length <= 100,
-            t("profile.nameMax")
-          ),
+          .refine((value) => value.trim().length <= 100, t("profile.nameMax")),
       }),
     [t]
   )
@@ -171,7 +165,11 @@ function ProfileDetails({ profile }: { profile: PublicUser }) {
       <ProfileNameForm profile={profile} />
       <dl className="flex flex-col gap-3">
         <ReadOnlyRow label={t("profile.email")} value={profile.email} />
-        <ReadOnlyRow label={t("profile.role")} value={profile.role.title} />
+        <ReadOnlyRow
+          label={t("profile.roles")}
+          // Sort defensively: the API already orders Roles by title.
+          value={formatRoleTitles(profile.roles)}
+        />
       </dl>
     </section>
   )

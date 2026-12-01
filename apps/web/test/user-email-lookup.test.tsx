@@ -26,7 +26,7 @@ function usersProvider(onPage: (page: number) => void): DataProvider {
         id: `usr_${index + 1}`,
         name: `User ${index + 1}`,
         email: `user${index + 1}@example.com`,
-        roleId: "rol_member",
+        roles: [{ id: "rol_member", title: "Member", status: "active" }],
         password: "secret",
         createdAt: "2026-01-01T00:00:00.000Z",
       }))

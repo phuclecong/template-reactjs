@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it } from "vitest"
 import i18n from "@/utils/i18n"
 import { RolesTable } from "@/pages/roles/components/roles-table"
 import type { CurrentUser } from "@/pages/users/utils"
-import { isAdministratorRole } from "@workspace/api/policy"
+import { isAdministratorRoles } from "@workspace/api/policy"
 
 const ROLES = [
   {
@@ -38,8 +38,17 @@ const ROLES = [
   },
 ]
 
-const ADMIN: CurrentUser = { id: "usr_admin", roleId: "rol_admin" }
-const MEMBER: CurrentUser = { id: "usr_member", roleId: "rol_member" }
+const ADMIN: CurrentUser = {
+  id: "usr_admin",
+  roles: [
+    { id: "rol_admin", title: "Administrator", status: "active" },
+    { id: "rol_member", title: "Member", status: "active" },
+  ],
+}
+const MEMBER: CurrentUser = {
+  id: "usr_member",
+  roles: [{ id: "rol_member", title: "Member", status: "active" }],
+}
 
 type ListResult = { data: unknown[]; total: number }
 type ListParams = { pagination?: { currentPage?: number } }
@@ -63,7 +72,9 @@ function makeAccessControl(
   return {
     can: async ({ resource, action }) => {
       if (gate) await gate
-      if (isAdministratorRole(currentUser.roleId)) return { can: true }
+      if (isAdministratorRoles(currentUser.roles.map((role) => role.id))) {
+        return { can: true }
+      }
       if (resource === "users" || resource === "roles") {
         return { can: action === "list" }
       }

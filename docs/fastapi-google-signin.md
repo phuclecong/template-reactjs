@@ -40,8 +40,8 @@ and registration.
 - [ ] Respond `200` for both a newly provisioned and a returning User — no
       `201` distinction.
 - [ ] Match an existing User by Google subject first. On a match, issue tokens
-      and leave the User's name, email, and Role untouched, so an edited name
-      and an Administrator role change survive later sign-ins.
+      and leave the User's name, email, and Role set untouched, so an edited
+      name and an Administrator Role-set change survive later sign-ins.
 - [ ] If no subject matches but the normalized email belongs to a live User,
       return `409 email_taken`. Never auto-link a password account to a Google
       identity.
@@ -50,8 +50,8 @@ and registration.
       contract's Deleted-email behaviour.
 - [ ] Derive `hasPassword` from whether the stored password is non-null, and
       include it on **every** User projection: `AuthResponse.user`,
-      `GET /users/me`, `PATCH /users/me`, `GET /users`, and the role-update
-      response.
+      `GET /users/me`, `PATCH /users/me`, `GET /users`, and the Role-set
+      update response.
 
 ## Password semantics for Google-only Users
 

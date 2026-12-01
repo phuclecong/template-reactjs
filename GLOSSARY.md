@@ -17,16 +17,20 @@ A unit of work tracked in the application: a title, an optional description, a l
 _Avoid_: Item, job, ticket
 
 **User**:
-A person with an account in the application. Every User holds a Role.
+A person with an account in the application. Every User holds one or more Roles.
 _Avoid_: Account, member
 
 **Profile**:
-The authenticated User's own identity on the profile page: an editable name, with email and Role presented read-only. A User edits only their own Profile; an Administrator changes another User's Role, not their Profile.
+The authenticated User's own identity on the profile page: an editable name, with email and every held Role presented read-only. A User edits only their own Profile; an Administrator changes another User's Role set, not their Profile.
 _Avoid_: Account, user settings
 
 **Role**:
-A named, described grouping of access that a User holds; `admin` and `member` are the seeded Roles. Renaming a Role does not change which Users hold it.
+A named, described grouping of access that a User holds; a Role can be held by many Users. `admin` and `member` are the seeded System Roles. A User's access is the union of the access granted by every Role they hold: Roles combine additively and none outranks another. Renaming a Role does not change which Users hold it.
 _Avoid_: Permission group, access level, level
+
+**Role set**:
+The complete collection of Roles a User holds; never empty. Roles combine additively, so a User's access is the union of their Role set's grants.
+_Avoid_: Role list, assigned roles, permissions
 
 **Role status**:
 The lifecycle state of a Role: `active` or `inactive`.
@@ -37,7 +41,7 @@ A seeded Role the application depends on — `admin` or `member`. A System Role 
 _Avoid_: Built-in role, default role
 
 **Administrator**:
-A User who holds the admin System Role.
+A User who holds the admin System Role, whether or not they also hold other Roles.
 _Avoid_: Admin user, superuser
 
 **Assignee**:

@@ -179,7 +179,7 @@ async function expectMeasuredUsersRow(row: Locator): Promise<void> {
     .toBeGreaterThan(36)
 
   const rowBox = await row.boundingBox()
-  const triggerBox = await row.getByLabel(/^Role for /).boundingBox()
+  const triggerBox = await row.getByLabel(/^Roles for /).boundingBox()
   expect(rowBox).not.toBeNull()
   expect(triggerBox).not.toBeNull()
   if (!rowBox || !triggerBox) return
@@ -206,7 +206,8 @@ test("measures the taller Users role rows without overlap or clipping", async ({
   await seedUsers(page, 40)
   await page.goto("/users?pageSize=100")
   await expect(page.getByRole("table")).toBeVisible()
-  await expectLogicalRowCount(page, 42)
+  // 40 registered Users plus the three seeded Users.
+  await expectLogicalRowCount(page, 43)
 
   // A first-viewport row is measured, not left at the estimate.
   const firstRow = tableRows(page).first()
@@ -329,7 +330,7 @@ test("selection, select-all, and a bulk action survive scrolling past the window
   page,
 }) => {
   // 22 extra Roles fill the default 30-row page while leaving the eight
-  // seeded Roles, including the oldest (Manager), on that page.
+  // seeded Roles, including the unheld Developer, on that page.
   await openRoles(page, "", 22)
 
   const bulkBar = page.getByRole("region", { name: "Bulk actions" })
@@ -345,7 +346,7 @@ test("selection, select-all, and a bulk action survive scrolling past the window
   await scrollBodyToEnd(page)
   // Wait for the late row to mount; its node is remeasured and rerendered,
   // so the auto-retrying locator is safer than a one-shot scroll into view.
-  await expect(rowByText(page, "Manager")).toBeVisible()
+  await expect(rowByText(page, "Developer")).toBeVisible()
   await expect(bulkBar).toContainText("1 selected")
 
   // Select-all is page-scoped: it reports every row on the page even though
@@ -353,7 +354,7 @@ test("selection, select-all, and a bulk action survive scrolling past the window
   await selectAll.click()
   await expect(page.getByText("30 selected", { exact: true })).toBeVisible()
   await expect(
-    page.getByRole("checkbox", { name: "Select Manager" })
+    page.getByRole("checkbox", { name: "Select Developer" })
   ).toBeChecked()
 
   // Clear, then act on a late row: the bulk action receives the unmounted-at-
@@ -361,10 +362,10 @@ test("selection, select-all, and a bulk action survive scrolling past the window
   await selectAll.click()
   await expect(bulkBar).toHaveCount(0)
   await scrollBodyToEnd(page)
-  await expect(rowByText(page, "Manager")).toBeVisible()
-  await page.getByRole("checkbox", { name: "Select Manager" }).click()
+  await expect(rowByText(page, "Developer")).toBeVisible()
+  await page.getByRole("checkbox", { name: "Select Developer" }).click()
   await expect(bulkBar).toContainText("1 selected")
-  await expect(rowByText(page, "Manager")).toBeVisible()
+  await expect(rowByText(page, "Developer")).toBeVisible()
 
   await bulkBar.getByRole("button", { name: "Delete", exact: true }).click()
   const dialog = page.getByRole("alertdialog")
@@ -380,5 +381,5 @@ test("selection, select-all, and a bulk action survive scrolling past the window
   await expect(page.getByText("29 roles", { exact: true })).toBeVisible()
   await expectLogicalRowCount(page, 29)
   await scrollBodyToEnd(page)
-  await expect(rowByText(page, "Manager")).toHaveCount(0)
+  await expect(rowByText(page, "Developer")).toHaveCount(0)
 })

@@ -16,7 +16,17 @@ const USERS = [
   { id: "usr_member", name: "Mia Member" },
 ]
 
-const MEMBER: CurrentUser = { id: "usr_member", roleId: "rol_member" }
+const MEMBER: CurrentUser = {
+  id: "usr_member",
+  roles: [{ id: "rol_member", title: "Member", status: "active" }],
+}
+const MULTI_ROLE_ADMIN: CurrentUser = {
+  id: "usr_admin",
+  roles: [
+    { id: "rol_admin", title: "Administrator", status: "active" },
+    { id: "rol_member", title: "Member", status: "active" },
+  ],
+}
 
 const TASKS = [
   {
@@ -136,6 +146,20 @@ describe("TasksTable predicate selection", () => {
 
     expect(mine).not.toHaveAttribute("aria-disabled", "true")
     expect(theirs).toHaveAttribute("aria-disabled", "true")
+  })
+
+  it("lets an Administrator holding admin among other Roles modify any task", async () => {
+    renderTable({ currentUser: MULTI_ROLE_ADMIN })
+
+    const mine = await screen.findByRole("checkbox", {
+      name: "Select Mine to edit",
+    })
+    const theirs = screen.getByRole("checkbox", {
+      name: "Select Someone else's task",
+    })
+
+    expect(mine).not.toHaveAttribute("aria-disabled", "true")
+    expect(theirs).not.toHaveAttribute("aria-disabled", "true")
   })
 
   it("disables select-all when no row is selectable", async () => {

@@ -81,14 +81,18 @@ function seedDueDate(index: number): string | null {
   return new Date(Date.UTC(2026, 0, 1 + index, 12, 0, 0)).toISOString()
 }
 
-/** Ensures the two demo users exist without touching any registered users. */
+/**
+ * Ensures the three demo Users exist without touching any registered users.
+ * Seeded rows store the Role id array rather than the legacy scalar so the
+ * seed exercises the Role-set read path.
+ */
 export async function ensureSeedUsers(): Promise<void> {
   if (!users.findFirst((query) => query.where({ id: "usr_admin" }))) {
     await users.create({
       id: "usr_admin",
       name: "John Doe Admin",
       email: "admin@example.com",
-      roleId: ADMIN_ROLE_ID,
+      roleIds: [ADMIN_ROLE_ID],
       password: "adminpass",
       createdAt: nowIso(),
     })
@@ -98,8 +102,18 @@ export async function ensureSeedUsers(): Promise<void> {
       id: "usr_member",
       name: "Alice Member",
       email: "member@example.com",
-      roleId: MEMBER_ROLE_ID,
+      roleIds: [MEMBER_ROLE_ID],
       password: "memberpass",
+      createdAt: nowIso(),
+    })
+  }
+  if (!users.findFirst((query) => query.where({ id: "usr_bob" }))) {
+    await users.create({
+      id: "usr_bob",
+      name: "Bob Multi",
+      email: "bob@example.com",
+      roleIds: [MEMBER_ROLE_ID, "rol_manager"],
+      password: "bobpass",
       createdAt: nowIso(),
     })
   }

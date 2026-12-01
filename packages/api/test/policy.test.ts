@@ -4,7 +4,9 @@ import {
   ADMIN_ROLE_ID,
   MEMBER_ROLE_ID,
   SYSTEM_ROLE_IDS,
+  holdsRole,
   isAdministratorRole,
+  isAdministratorRoles,
   isSystemRole,
 } from "../src/policy"
 
@@ -25,5 +27,24 @@ describe("role policy", () => {
     expect(SYSTEM_ROLE_IDS.every((roleId) => isSystemRole(roleId))).toBe(true)
     expect(isSystemRole("rol_developer")).toBe(false)
     expect(isSystemRole("")).toBe(false)
+  })
+
+  describe("over a Role set", () => {
+    it("holds a Role when any member matches", () => {
+      expect(holdsRole([MEMBER_ROLE_ID, ADMIN_ROLE_ID], ADMIN_ROLE_ID)).toBe(
+        true
+      )
+      expect(holdsRole([MEMBER_ROLE_ID], ADMIN_ROLE_ID)).toBe(false)
+      expect(holdsRole([], ADMIN_ROLE_ID)).toBe(false)
+    })
+
+    it("is an Administrator when the set holds the Administrator Role", () => {
+      expect(isAdministratorRoles([ADMIN_ROLE_ID])).toBe(true)
+      expect(isAdministratorRoles([MEMBER_ROLE_ID, ADMIN_ROLE_ID])).toBe(true)
+      expect(isAdministratorRoles([MEMBER_ROLE_ID, "rol_developer"])).toBe(
+        false
+      )
+      expect(isAdministratorRoles([])).toBe(false)
+    })
   })
 })

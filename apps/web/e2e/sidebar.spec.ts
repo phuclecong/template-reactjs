@@ -16,6 +16,15 @@ test("sidebar navigates between sections", async ({ page }) => {
   await expect(page).toHaveURL(/\/settings$/)
 })
 
+test("sidebar footer shows every held Role sorted and comma-joined", async ({
+  page,
+}) => {
+  await login(page, "bob@example.com", "bobpass")
+
+  const footer = page.locator('[data-sidebar="footer"]')
+  await expect(footer.getByText("Manager, Member")).toBeVisible()
+})
+
 test("sidebar highlights the active page", async ({ page }) => {
   await login(page, "admin@example.com", "adminpass")
   await expect(page).toHaveURL(/\/dashboard$/)

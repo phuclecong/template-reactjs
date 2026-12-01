@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen } from "@testing-library/react"
+import { render, screen, within } from "@testing-library/react"
 import { I18nextProvider } from "react-i18next"
 import { MemoryRouter } from "react-router-dom"
 import { Refine, type DataProvider } from "@refinedev/core"
@@ -12,7 +12,11 @@ import type { ShellUser } from "@/providers/auth-provider"
 const USER: ShellUser = {
   name: "Ada Admin",
   email: "admin@example.com",
-  role: { id: "rol_admin", title: "Administrator", status: "active" },
+  // Deliberately unsorted: the footer sorts before joining.
+  roles: [
+    { id: "rol_member", title: "Member", status: "active" },
+    { id: "rol_admin", title: "Administrator", status: "active" },
+  ],
 }
 
 const dataProvider = {
@@ -68,5 +72,15 @@ describe("AppShell viewport frame", () => {
     expect(content).not.toContainElement(header)
     expect(header?.nextElementSibling).toBe(content)
     expect(content).toContainElement(screen.getByText("Page content"))
+  })
+
+  it("shows every held Role title sorted and comma-joined in the footer", () => {
+    const { container } = renderShell()
+
+    const footer = container.querySelector('[data-sidebar="footer"]')
+    expect(footer).not.toBeNull()
+    expect(
+      within(footer as HTMLElement).getByText("Administrator, Member")
+    ).toBeVisible()
   })
 })
