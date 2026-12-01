@@ -4148,7 +4148,61 @@ describe("pages", () => {
     }
   })
 
-  it("lets a Page admin read settings but not replace them", async () => {
+  it("lets a non-Administrator Page admin read and replace their Page, not others", async () => {
+    const member = await login("member@example.com", "memberpass")
+    const bob = await login("bob@example.com", "bobpass")
+    const tasksPage = pages.findFirst((query) => query.where({ id: "tasks" }))
+    expect(tasksPage).toBeTruthy()
+    if (!tasksPage) throw new Error("tasks page seed missing")
+    await pages.update(tasksPage, {
+      data(draft) {
+        draft.admins = [
+          { type: "role", id: "rol_admin" },
+          { type: "user", id: "usr_member" },
+        ]
+      },
+      strict: true,
+    })
+
+    // The Page admin reads their Page and is forbidden on another Page.
+    expect(
+      (await api("/api/pages/tasks", { token: member.accessToken })).status
+    ).toBe(200)
+    expect(
+      (await api("/api/pages/users", { token: member.accessToken })).status
+    ).toBe(403)
+
+    // The Page admin replaces settings, transferring responsibility to Bob in
+    // the same atomic save (Bob is added and the member removed).
+    const res = await api("/api/pages/tasks", {
+      method: "PUT",
+      token: member.accessToken,
+      body: {
+        accessMode: "private",
+        admins: [
+          { type: "role", id: "rol_admin" },
+          { type: "user", id: "usr_bob" },
+        ],
+        permissions: [],
+      },
+    })
+    expect(res.status).toBe(200)
+    const updated = (await res.json()) as { admins: Array<{ id: string }> }
+    expect(updated.admins.map((admin) => admin.id)).toEqual([
+      "rol_admin",
+      "usr_bob",
+    ])
+
+    // The member lost administration; Bob gained it.
+    expect(
+      (await api("/api/pages/tasks", { token: member.accessToken })).status
+    ).toBe(403)
+    expect(
+      (await api("/api/pages/tasks", { token: bob.accessToken })).status
+    ).toBe(200)
+  })
+
+  it("gives a non-Administrator Page admin settings only for administered Pages", async () => {
     const member = await login("member@example.com", "memberpass")
     const tasksPage = pages.findFirst((query) => query.where({ id: "tasks" }))
     expect(tasksPage).toBeTruthy()
@@ -4163,22 +4217,354 @@ describe("pages", () => {
       strict: true,
     })
 
+    const listRes = await api("/api/pages", { token: member.accessToken })
+    expect(listRes.status).toBe(200)
+    const list = (await listRes.json()) as PageSummaryShape[]
+    for (const page of list) {
+      if (page.id === "tasks") {
+        expect(page.access.administer).toBe(true)
+        expect(page.settings).not.toBeNull()
+      } else {
+        expect(page.access.administer).toBe(false)
+        expect(page.settings).toBeNull()
+      }
+    }
+
     expect(
       (await api("/api/pages/tasks", { token: member.accessToken })).status
     ).toBe(200)
     expect(
+      (await api("/api/pages/users", { token: member.accessToken })).status
+    ).toBe(403)
+  })
+
+  it("lets a sole Page admin transfer responsibility and rejects zero admins", async () => {
+    const member = await login("member@example.com", "memberpass")
+    const bob = await login("bob@example.com", "bobpass")
+    const tasksPage = pages.findFirst((query) => query.where({ id: "tasks" }))
+    expect(tasksPage).toBeTruthy()
+    if (!tasksPage) throw new Error("tasks page seed missing")
+    await pages.update(tasksPage, {
+      data(draft) {
+        draft.admins = [{ type: "user", id: "usr_member" }]
+      },
+      strict: true,
+    })
+
+    // Adding a replacement before removing the last admin works in one save.
+    const transfer = await api("/api/pages/tasks", {
+      method: "PUT",
+      token: member.accessToken,
+      body: {
+        accessMode: "private",
+        admins: [{ type: "user", id: "usr_bob" }],
+        permissions: [],
+      },
+    })
+    expect(transfer.status).toBe(200)
+    expect(
+      (await api("/api/pages/tasks", { token: bob.accessToken })).status
+    ).toBe(200)
+    expect(
+      (await api("/api/pages/tasks", { token: member.accessToken })).status
+    ).toBe(403)
+
+    // A save that leaves zero Page admins is rejected and leaves the record.
+    const empty = await api("/api/pages/tasks", {
+      method: "PUT",
+      token: bob.accessToken,
+      body: { accessMode: "private", admins: [], permissions: [] },
+    })
+    expect(empty.status).toBe(409)
+    expect(((await empty.json()) as { code: string }).code).toBe(
+      "last_page_admin"
+    )
+    expect(pages.findFirst((query) => query.where({ id: "tasks" }))?.admins).toEqual(
+      [{ type: "user", id: "usr_bob" }]
+    )
+  })
+
+  it("suspends and restores Role-granted Page admin and permission power", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+    const bob = await login("bob@example.com", "bobpass")
+
+    // `rol_manager` is active when assigned: Page admin on Tasks, edit
+    // permission on Users.
+    expect(
       (
         await api("/api/pages/tasks", {
           method: "PUT",
-          token: member.accessToken,
+          token: admin.accessToken,
           body: {
             accessMode: "private",
-            admins: SEEDED_ADMIN,
+            admins: [
+              { type: "role", id: "rol_admin" },
+              { type: "role", id: "rol_manager" },
+            ],
             permissions: [],
           },
         })
       ).status
+    ).toBe(200)
+    expect(
+      (
+        await api("/api/pages/users", {
+          method: "PUT",
+          token: admin.accessToken,
+          body: {
+            accessMode: "private",
+            admins: [{ type: "role", id: "rol_admin" }],
+            permissions: [{ type: "role", id: "rol_manager", level: "edit" }],
+          },
+        })
+      ).status
+    ).toBe(200)
+
+    const listBefore = (await (
+      await api("/api/pages", { token: bob.accessToken })
+    ).json()) as PageSummaryShape[]
+    expect(listBefore.find((page) => page.id === "tasks")?.access.administer).toBe(
+      true
+    )
+    expect(listBefore.find((page) => page.id === "users")?.access).toEqual({
+      view: true,
+      edit: true,
+      administer: false,
+    })
+    expect(
+      (await api("/api/pages/tasks", { token: bob.accessToken })).status
+    ).toBe(200)
+
+    // Deactivating the Role suspends both powers.
+    expect(
+      (
+        await api("/api/roles/rol_manager", {
+          method: "PATCH",
+          token: admin.accessToken,
+          body: { status: "inactive" },
+        })
+      ).status
+    ).toBe(200)
+
+    const listDuring = (await (
+      await api("/api/pages", { token: bob.accessToken })
+    ).json()) as PageSummaryShape[]
+    expect(listDuring.find((page) => page.id === "tasks")?.access).toEqual({
+      view: false,
+      edit: false,
+      administer: false,
+    })
+    expect(listDuring.find((page) => page.id === "users")?.access).toEqual({
+      view: false,
+      edit: false,
+      administer: false,
+    })
+    expect(
+      (await api("/api/pages/tasks", { token: bob.accessToken })).status
     ).toBe(403)
+
+    // Reactivating restores the power without reassignment.
+    expect(
+      (
+        await api("/api/roles/rol_manager", {
+          method: "PATCH",
+          token: admin.accessToken,
+          body: { status: "active" },
+        })
+      ).status
+    ).toBe(200)
+
+    const listAfter = (await (
+      await api("/api/pages", { token: bob.accessToken })
+    ).json()) as PageSummaryShape[]
+    expect(listAfter.find((page) => page.id === "tasks")?.access.administer).toBe(
+      true
+    )
+    expect(listAfter.find((page) => page.id === "users")?.access.edit).toBe(true)
+  })
+
+  it("cascades User deletion across Pages", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+    const tasksPage = pages.findFirst((query) => query.where({ id: "tasks" }))
+    const usersPage = pages.findFirst((query) => query.where({ id: "users" }))
+    expect(tasksPage && usersPage).toBeTruthy()
+    if (!tasksPage || !usersPage) throw new Error("page seed missing")
+    await pages.update(tasksPage, {
+      data(draft) {
+        draft.admins = [
+          ...draft.admins,
+          { type: "user", id: "usr_bob" },
+        ]
+      },
+      strict: true,
+    })
+    await pages.update(usersPage, {
+      data(draft) {
+        draft.permissions = [
+          ...draft.permissions,
+          { type: "user", id: "usr_bob", level: "view" },
+        ]
+      },
+      strict: true,
+    })
+
+    expect(
+      (await api("/api/users/usr_bob", { method: "DELETE", token: admin.accessToken }))
+        .status
+    ).toBe(204)
+    expect(
+      users.findFirst((query) => query.where({ id: "usr_bob" }))
+    ).toBeUndefined()
+    expect(
+      pages.findFirst((query) => query.where({ id: "tasks" }))?.admins
+    ).not.toContainEqual({ type: "user", id: "usr_bob" })
+    expect(
+      pages.findFirst((query) => query.where({ id: "users" }))?.permissions
+    ).not.toContainEqual(
+      expect.objectContaining({ type: "user", id: "usr_bob" })
+    )
+  })
+
+  it("blocks deleting a User who is the sole Page admin, naming the Pages", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+    await users.create({
+      id: "usr_sole",
+      name: "Sole Admin",
+      email: "sole@example.com",
+      roleIds: ["rol_member"],
+      password: "solepass",
+      createdAt: "2026-01-01T00:00:00.000Z",
+    })
+    const tasksPage = pages.findFirst((query) => query.where({ id: "tasks" }))
+    expect(tasksPage).toBeTruthy()
+    if (!tasksPage) throw new Error("tasks page seed missing")
+    await pages.update(tasksPage, {
+      data(draft) {
+        draft.admins = [{ type: "user", id: "usr_sole" }]
+      },
+      strict: true,
+    })
+
+    const res = await api("/api/users/usr_sole", {
+      method: "DELETE",
+      token: admin.accessToken,
+    })
+    expect(res.status).toBe(409)
+    const body = (await res.json()) as { code: string; message: string }
+    expect(body.code).toBe("last_page_admin")
+    expect(body.message).toContain("tasks")
+    expect(users.findFirst((query) => query.where({ id: "usr_sole" }))).toBeTruthy()
+  })
+
+  it("cascades an unheld Role deletion across Pages", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+    await roles.create({
+      id: "rol_cascade",
+      title: "Cascade",
+      description: null,
+      status: "active",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    })
+    const tasksPage = pages.findFirst((query) => query.where({ id: "tasks" }))
+    expect(tasksPage).toBeTruthy()
+    if (!tasksPage) throw new Error("tasks page seed missing")
+    await pages.update(tasksPage, {
+      data(draft) {
+        draft.admins = [...draft.admins, { type: "role", id: "rol_cascade" }]
+      },
+      strict: true,
+    })
+
+    expect(
+      (await api("/api/roles/rol_cascade", { method: "DELETE", token: admin.accessToken }))
+        .status
+    ).toBe(204)
+    expect(
+      roles.findFirst((query) => query.where({ id: "rol_cascade" }))
+    ).toBeUndefined()
+    expect(
+      pages.findFirst((query) => query.where({ id: "tasks" }))?.admins
+    ).not.toContainEqual({ type: "role", id: "rol_cascade" })
+  })
+
+  it("blocks deleting an unheld Role that is the sole Page admin, naming the Pages", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+    await roles.create({
+      id: "rol_sole",
+      title: "Sole Role",
+      description: null,
+      status: "active",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    })
+    const tasksPage = pages.findFirst((query) => query.where({ id: "tasks" }))
+    expect(tasksPage).toBeTruthy()
+    if (!tasksPage) throw new Error("tasks page seed missing")
+    await pages.update(tasksPage, {
+      data(draft) {
+        draft.admins = [{ type: "role", id: "rol_sole" }]
+      },
+      strict: true,
+    })
+
+    const res = await api("/api/roles/rol_sole", {
+      method: "DELETE",
+      token: admin.accessToken,
+    })
+    expect(res.status).toBe(409)
+    const body = (await res.json()) as { code: string; message: string }
+    expect(body.code).toBe("last_page_admin")
+    expect(body.message).toContain("tasks")
+    expect(roles.findFirst((query) => query.where({ id: "rol_sole" }))).toBeTruthy()
+  })
+
+  it("reports page_admin for bulk-deleted Roles that are sole Page admins", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+    await roles.create({
+      id: "rol_sole_a",
+      title: "Sole A",
+      description: null,
+      status: "active",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    })
+    await roles.create({
+      id: "rol_free",
+      title: "Free Role",
+      description: null,
+      status: "active",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    })
+    const tasksPage = pages.findFirst((query) => query.where({ id: "tasks" }))
+    expect(tasksPage).toBeTruthy()
+    if (!tasksPage) throw new Error("tasks page seed missing")
+    await pages.update(tasksPage, {
+      data(draft) {
+        draft.admins = [{ type: "role", id: "rol_sole_a" }]
+      },
+      strict: true,
+    })
+
+    const res = await api("/api/roles/bulk-delete", {
+      method: "POST",
+      token: admin.accessToken,
+      body: { ids: ["rol_sole_a", "rol_free"] },
+    })
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as {
+      deleted: number
+      failed: Array<{ id: string; reason: string }>
+    }
+    expect(body.deleted).toBe(1)
+    expect(body.failed).toContainEqual({ id: "rol_sole_a", reason: "page_admin" })
+    expect(roles.findFirst((query) => query.where({ id: "rol_sole_a" }))).toBeTruthy()
+    expect(roles.findFirst((query) => query.where({ id: "rol_free" }))).toBeUndefined()
+    // The blocked Role's Page record is untouched.
+    expect(pages.findFirst((query) => query.where({ id: "tasks" }))?.admins).toEqual([
+      { type: "role", id: "rol_sole_a" },
+    ])
   })
 })
 

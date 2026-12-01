@@ -13,6 +13,7 @@ import type {
   PagePermissionLevel,
   PageSubjectType,
 } from "@workspace/api/page-access"
+import { ADMIN_ROLE_ID } from "@workspace/api/policy"
 import { Button } from "@workspace/ui/components/button"
 import {
   Dialog,
@@ -49,6 +50,13 @@ type PermissionDraft = {
   name?: string
 }
 
+type AdminDraft = {
+  type: PageSubjectType
+  id: string
+  name: string
+  status?: "active" | "inactive"
+}
+
 type SubjectCandidate = {
   type: PageSubjectType
   id: string
@@ -57,6 +65,11 @@ type SubjectCandidate = {
 
 function subjectKey(type: PageSubjectType, id: string): string {
   return `${type}:${id}`
+}
+
+/** The seeded Administrator Role entry is the immutable owner of the Page. */
+function isAdministratorRoleEntry(admin: AdminDraft): boolean {
+  return admin.type === "role" && admin.id === ADMIN_ROLE_ID
 }
 
 function translateAccessSettingsError(
@@ -86,6 +99,14 @@ function AccessSettingsForm({ page, onClose }: { page: Page; onClose: () => void
   const { invalidatePageAccess } = usePageAccess()
 
   const [accessMode, setAccessMode] = useState<PageAccessMode>(page.accessMode)
+  const [admins, setAdmins] = useState<AdminDraft[]>(
+    page.admins.map((admin) => ({
+      type: admin.type,
+      id: admin.id,
+      name: admin.name,
+      status: admin.status,
+    }))
+  )
   const [permissions, setPermissions] = useState<PermissionDraft[]>(
     page.permissions.map((permission) => ({
       type: permission.type,
@@ -94,6 +115,7 @@ function AccessSettingsForm({ page, onClose }: { page: Page; onClose: () => void
       name: permission.name,
     }))
   )
+  const [newAdminSubject, setNewAdminSubject] = useState("")
   const [newSubject, setNewSubject] = useState("")
   const [newLevel, setNewLevel] = useState<PagePermissionLevel>("view")
   const [error, setError] = useState<string | null>(null)
@@ -106,13 +128,13 @@ function AccessSettingsForm({ page, onClose }: { page: Page; onClose: () => void
 
   const usedKeys = useMemo(() => {
     const keys = new Set(
-      page.admins.map((admin) => subjectKey(admin.type, admin.id))
+      admins.map((admin) => subjectKey(admin.type, admin.id))
     )
     for (const permission of permissions) {
       keys.add(subjectKey(permission.type, permission.id))
     }
     return keys
-  }, [page.admins, permissions])
+  }, [admins, permissions])
 
   const subjectCandidates = useMemo<SubjectCandidate[]>(() => {
     const users = page.subjectOptions.users.map((user) => ({
@@ -171,6 +193,28 @@ function AccessSettingsForm({ page, onClose }: { page: Page; onClose: () => void
     setNewSubject("")
   }
 
+  const removeAdmin = (admin: AdminDraft) => {
+    if (isAdministratorRoleEntry(admin)) return
+    setAdmins((current) =>
+      current.filter(
+        (entry) =>
+          subjectKey(entry.type, entry.id) !== subjectKey(admin.type, admin.id)
+      )
+    )
+  }
+
+  const addAdmin = () => {
+    if (!newAdminSubject) return
+    const separator = newAdminSubject.indexOf(":")
+    const type = newAdminSubject.slice(0, separator) as PageSubjectType
+    const id = newAdminSubject.slice(separator + 1)
+    const candidate = subjectCandidates.find(
+      (entry) => subjectKey(entry.type, entry.id) === newAdminSubject
+    )
+    setAdmins((current) => [...current, { type, id, name: candidate?.name ?? id }])
+    setNewAdminSubject("")
+  }
+
   const handleSave = async () => {
     setError(null)
     try {
@@ -179,9 +223,7 @@ function AccessSettingsForm({ page, onClose }: { page: Page; onClose: () => void
         method: "put",
         values: {
           accessMode,
-          // The read-only Page admins (including the seeded Administrator Role
-          // entry) are carried back unchanged so a save never orphans the Page.
-          admins: page.admins.map((admin) => ({
+          admins: admins.map((admin) => ({
             type: admin.type,
             id: admin.id,
           })),
@@ -251,23 +293,91 @@ function AccessSettingsForm({ page, onClose }: { page: Page; onClose: () => void
           </Select>
         </Field>
 
-        <section className="flex flex-col gap-1">
+        <section className="flex flex-col gap-2">
           <h2 className="text-sm font-medium">{t("accessSettings.admins")}</h2>
           <p className="text-sm text-muted-foreground">
             {t("accessSettings.adminsHint")}
           </p>
-          <ul className="flex flex-col gap-1 text-sm">
-            {page.admins.map((admin) => (
-              <li key={subjectKey(admin.type, admin.id)}>
-                {admin.name}
-                {admin.status === "inactive" ? (
-                  <span className="ml-1 text-muted-foreground">
-                    ({t("accessSettings.inactive")})
-                  </span>
+          <ul className="flex flex-col gap-2">
+            {admins.map((admin) => (
+              <li
+                key={subjectKey(admin.type, admin.id)}
+                className="flex items-center gap-2"
+              >
+                <span className="min-w-0 flex-1 truncate text-sm">
+                  {admin.name}
+                  {admin.status === "inactive" ? (
+                    <span className="ml-1 text-muted-foreground">
+                      ({t("accessSettings.inactive")})
+                    </span>
+                  ) : null}
+                </span>
+                {!isAdministratorRoleEntry(admin) ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={t("accessSettings.removeAdmin", {
+                      name: admin.name,
+                    })}
+                    onClick={() => removeAdmin(admin)}
+                  >
+                    <XIcon />
+                  </Button>
                 ) : null}
               </li>
             ))}
           </ul>
+          <div className="flex items-center gap-2">
+            <Select
+              value={newAdminSubject}
+              onValueChange={(value) => setNewAdminSubject(value ?? "")}
+            >
+              <SelectTrigger
+                size="sm"
+                className="min-w-0 flex-1"
+                aria-label={t("accessSettings.addAdminLabel")}
+              >
+                <SelectValue placeholder={t("accessSettings.subject")} />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  <SelectLabel>{t("accessSettings.users")}</SelectLabel>
+                  {subjectCandidates
+                    .filter((candidate) => candidate.type === "user")
+                    .map((candidate) => (
+                      <SelectItem
+                        key={subjectKey(candidate.type, candidate.id)}
+                        value={subjectKey(candidate.type, candidate.id)}
+                      >
+                        {candidate.name}
+                      </SelectItem>
+                    ))}
+                </SelectGroup>
+                <SelectGroup>
+                  <SelectLabel>{t("accessSettings.roles")}</SelectLabel>
+                  {subjectCandidates
+                    .filter((candidate) => candidate.type === "role")
+                    .map((candidate) => (
+                      <SelectItem
+                        key={subjectKey(candidate.type, candidate.id)}
+                        value={subjectKey(candidate.type, candidate.id)}
+                      >
+                        {candidate.name}
+                      </SelectItem>
+                    ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+            <Button
+              type="button"
+              size="sm"
+              onClick={addAdmin}
+              disabled={!newAdminSubject || isSaving}
+            >
+              {t("accessSettings.addAdmin")}
+            </Button>
+          </div>
         </section>
 
         {accessMode === "private" ? (
@@ -418,10 +528,10 @@ function AccessSettingsForm({ page, onClose }: { page: Page; onClose: () => void
 }
 
 /**
- * The shared Page Access settings dialog (ADR-0027). In this slice it is opened
- * by an Administrator only; the Page admins list is rendered read-only and
- * carried back unchanged in the save payload. The Administrator can switch the
- * access mode and, when private, add or remove View/Edit permissions.
+ * The shared Page Access settings dialog (ADR-0027). Opened by an Administrator
+ * or one of the Page's Page admins. The Page admins list is editable (the seeded
+ * Administrator Role entry is non-removable); the whole `{accessMode, admins,
+ * permissions}` replacement is sent atomically on save.
  */
 export function AccessSettingsDialog({
   pageId,
@@ -467,17 +577,17 @@ export function AccessSettingsDialog({
 }
 
 /**
- * The Administrator-only entry point (this slice gates on `isAdministrator`,
- * not `administer`). Owns the dialog open state and remounts the dialog per
- * open so each session fetches a fresh copy of the Page settings.
+ * The delegated entry point: rendered for an Administrator or a Page admin of
+ * `pageId`. Owns the dialog open state and remounts the dialog per open so
+ * each session fetches a fresh copy of the Page settings.
  */
 export function AccessSettingsAction({ pageId }: { pageId: PageId }) {
   const { t } = useTranslation()
-  const { isAdministrator } = usePageAccess()
+  const { isAdministrator, getAccess } = usePageAccess()
   const [open, setOpen] = useState(false)
   const [version, setVersion] = useState(0)
 
-  if (!isAdministrator) return null
+  if (!isAdministrator && getAccess(pageId)?.administer !== true) return null
 
   return (
     <>

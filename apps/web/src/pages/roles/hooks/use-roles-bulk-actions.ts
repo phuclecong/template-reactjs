@@ -20,6 +20,7 @@ const ROLE_BULK_REASONS: readonly RoleBulkFailure["reason"][] = [
   "system_role",
   "referenced",
   "validation",
+  "page_admin",
 ]
 
 /**

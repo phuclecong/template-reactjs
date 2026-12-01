@@ -1,6 +1,6 @@
 import { expect, test, type ConsoleMessage, type Page } from "@playwright/test"
 
-import { findConsoleEvent, login, loginToTasks } from "./helpers"
+import { findConsoleEvent, login, loginToTasks, openTasks } from "./helpers"
 
 /**
  * Directly replaces a Page's access settings through the mock API, using the
@@ -144,6 +144,58 @@ test("a member with Tasks view gets read-only affordances", async ({ page }) => 
   await expect(
     page.getByRole("button", { name: "Edit", exact: true }).first()
   ).toBeDisabled()
+})
+
+test("a non-Administrator Page admin administers only their Page and transfers it", async ({
+  page,
+}) => {
+  // Make the member a Page admin of Tasks alongside the seeded Administrator
+  // Role entry, then sign in as that member.
+  await login(page, "admin@example.com", "adminpass")
+  await setPageAccess(page, "tasks", {
+    accessMode: "public",
+    admins: [
+      { type: "role", id: "rol_admin" },
+      { type: "user", id: "usr_member" },
+    ],
+    permissions: [],
+  })
+  await signOut(page)
+
+  await login(page, "member@example.com", "memberpass")
+  await openTasks(page)
+
+  // The delegated Page admin sees the action on the Page they administer.
+  const accessButton = page.getByRole("button", { name: "Access settings" })
+  await expect(accessButton).toBeVisible()
+  await accessButton.click()
+
+  const dialog = page.getByRole("dialog")
+  await expect(dialog).toBeVisible()
+  await expect(
+    dialog.getByRole("heading", { name: "Access settings" })
+  ).toBeVisible()
+
+  // The seeded Administrator Role entry is shown (non-removable) and the
+  // member is listed as a removable admin.
+  await expect(dialog.getByText("Administrator")).toBeVisible()
+  await expect(dialog.getByText("Alice Member")).toBeVisible()
+
+  // Add Bob as a replacement admin, then remove the member in the same save.
+  await dialog.getByRole("combobox", { name: "Add a Page admin" }).click()
+  await page.getByRole("option", { name: "Bob Multi" }).click()
+  await dialog.getByRole("button", { name: "Add", exact: true }).click()
+  await expect(dialog.getByText("Bob Multi")).toBeVisible()
+
+  await dialog.getByRole("button", { name: "Remove Alice Member" }).click()
+  await expect(dialog.getByText("Alice Member")).toHaveCount(0)
+
+  await dialog.getByRole("button", { name: "Save" }).click()
+  await expect(page.getByText("Access settings saved")).toBeVisible()
+  await expect(dialog).toBeHidden()
+
+  // The member no longer administers Tasks, so the action disappears.
+  await expect(accessButton).toHaveCount(0)
 })
 
 test("a member with Tasks edit sees the write affordances", async ({ page }) => {
