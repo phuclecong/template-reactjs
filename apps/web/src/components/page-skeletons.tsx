@@ -254,3 +254,21 @@ export function SettingsPageSkeleton() {
     </div>
   )
 }
+
+/** Pages administration shape: a heading and five fixed table rows. */
+export function PagesPageSkeleton() {
+  const { t } = useTranslation()
+
+  return (
+    <div className="flex flex-col gap-6 p-6 text-sm">
+      <Bar height={28} width={128} />
+      <div className="flex flex-col gap-2" aria-hidden="true">
+        <Skeleton className="h-10 w-full" />
+        {[0, 1, 2, 3, 4].map((row) => (
+          <Skeleton key={row} className="h-10 w-full" />
+        ))}
+      </div>
+      <LoadingAnnouncement label={t("pages.loading")} />
+    </div>
+  )
+}

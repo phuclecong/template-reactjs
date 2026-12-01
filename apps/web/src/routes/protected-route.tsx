@@ -27,6 +27,6 @@ export function RedirectIfAuthed() {
   const { data, isLoading } = useIsAuthenticated()
 
   if (isLoading) return <AuthPageSkeleton />
-  if (data?.authenticated) return <Navigate to="/dashboard" replace />
+  if (data?.authenticated) return <Navigate to="/" replace />
   return <Outlet />
 }

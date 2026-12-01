@@ -29,6 +29,7 @@ type SegmentLabelKey =
   | "shell.nav.users"
   | "shell.nav.roles"
   | "shell.nav.settings"
+  | "shell.nav.pages"
   | "shell.nav.profile"
 
 const SEGMENT_LABELS: Record<string, SegmentLabelKey> = {
@@ -36,6 +37,7 @@ const SEGMENT_LABELS: Record<string, SegmentLabelKey> = {
   users: "shell.nav.users",
   roles: "shell.nav.roles",
   settings: "shell.nav.settings",
+  pages: "shell.nav.pages",
   profile: "shell.nav.profile",
 }
 

@@ -9,6 +9,7 @@ import { Button } from "@workspace/ui/components/button"
 import { Field, FieldError, FieldLabel } from "@workspace/ui/components/field"
 import { Input } from "@workspace/ui/components/input"
 import { GoogleSignInButton } from "./google-sign-in-button"
+import { resolvePostLoginPath } from "@/utils/post-login"
 
 export function RegisterForm() {
   const { t } = useTranslation()
@@ -48,7 +49,9 @@ export function RegisterForm() {
           )
           return
         }
-        window.location.assign(result.redirectTo ?? "/dashboard")
+        void resolvePostLoginPath(result.redirectTo).then((path) =>
+          window.location.assign(path)
+        )
       },
       onError: (err) => {
         setError(err instanceof Error ? err.message : t("register.failed"))

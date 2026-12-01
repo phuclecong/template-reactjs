@@ -1,15 +1,22 @@
 import * as React from "react"
 import type { RoleSummary } from "@workspace/api/schemas"
+import type { LucideIcon } from "lucide-react"
 import { useLocation } from "react-router-dom"
 import { IntentLink } from "@/components/intent-link"
 import { useTranslation } from "react-i18next"
 import { useLogout } from "@refinedev/core"
 import { formatRoleTitles } from "@/utils/role-titles"
-import { NAV_SECTIONS, pageById, pageForPathname } from "@/pages/registry"
+import {
+  NAV_SECTIONS,
+  pageById,
+  pageForPathname,
+  type PageLabelKey,
+} from "@/pages/registry"
 import { usePageAccess } from "@/providers/page-access"
 import {
   ChevronRightIcon,
   LogOutIcon,
+  PanelsTopLeftIcon,
   UserIcon,
   UsersIcon,
 } from "lucide-react"
@@ -55,11 +62,6 @@ interface AppSidebarUser {
  * destination. The active item is resolved from the current pathname through
  * the registry's pathname resolver.
  */
-const SIDEBAR_SECTIONS = NAV_SECTIONS.map((section) => ({
-  ...section,
-  items: section.pageIds.map((id) => pageById(id)),
-}))
-
 const DASHBOARD = pageById("dashboard")
 
 export function AppSidebar({
@@ -70,7 +72,7 @@ export function AppSidebar({
   const { pathname } = useLocation()
   const { state, isMobile, setOpenMobile } = useSidebar()
   const { mutate: logout, isPending } = useLogout()
-  const { getAccess } = usePageAccess()
+  const { getAccess, isAdministrator, homePath } = usePageAccess()
   // Every held Role is visible; the helper sorts defensively rather than
   // trusting the session projection's order.
   const roleTitles = formatRoleTitles(user.roles)
@@ -80,9 +82,45 @@ export function AppSidebar({
 
   // Keep only Pages the caller can view, and drop any section left empty
   // (ADR-0027). While access resolves the lists are empty rather than wrong.
-  const visibleSections = SIDEBAR_SECTIONS.map((section) => ({
-    ...section,
-    items: section.items.filter((item) => getAccess(item.id)?.view === true),
+  // The Administrator-only "Pages" entry lives in Manage but is not a governed
+  // Page, so it is appended outside the registry and must remain visible even
+  // if every governed Manage item were hidden.
+  const navSections: Array<{
+    key: "manage" | "preferences"
+    labelKey: "shell.section.manage" | "shell.section.preferences"
+    items: Array<{
+      id: string
+      path: string
+      labelKey: PageLabelKey | "shell.nav.pages"
+      icon: LucideIcon
+      active: boolean
+    }>
+  }> = NAV_SECTIONS.map((section) => ({
+    key: section.key,
+    labelKey: section.labelKey,
+    items: [
+      ...section.pageIds
+        .map((id) => pageById(id))
+        .filter((item) => getAccess(item.id)?.view === true)
+        .map((item) => ({
+          id: item.id,
+          path: item.path,
+          labelKey: item.labelKey,
+          icon: item.icon,
+          active: activePageId === item.id,
+        })),
+      ...(section.key === "manage" && isAdministrator
+        ? [
+            {
+              id: "pages",
+              path: "/pages",
+              labelKey: "shell.nav.pages" as const,
+              icon: PanelsTopLeftIcon,
+              active: pathname === "/pages" || pathname.startsWith("/pages/"),
+            },
+          ]
+        : []),
+    ],
   })).filter((section) => section.items.length > 0)
 
   // The mobile sidebar renders as an overlay sheet, so following a link should
@@ -104,17 +142,29 @@ export function AppSidebar({
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton
-              render={<IntentLink to={DASHBOARD.path} onClick={handleNavigate} />}
-            >
-              <DASHBOARD.icon />
-              <span className="truncate">{t(DASHBOARD.labelKey)}</span>
-            </SidebarMenuButton>
+            {getAccess("dashboard")?.view === true ? (
+              <SidebarMenuButton
+                render={
+                  <IntentLink
+                    to={homePath ?? DASHBOARD.path}
+                    onClick={handleNavigate}
+                  />
+                }
+              >
+                <DASHBOARD.icon />
+                <span className="truncate">{t(DASHBOARD.labelKey)}</span>
+              </SidebarMenuButton>
+            ) : (
+              <SidebarMenuButton render={<span />}>
+                <DASHBOARD.icon />
+                <span className="truncate">{t(DASHBOARD.labelKey)}</span>
+              </SidebarMenuButton>
+            )}
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent className="gap-0">
-        {visibleSections.map((section) => (
+        {navSections.map((section) => (
           <Collapsible
             key={section.key}
             defaultOpen
@@ -136,7 +186,7 @@ export function AppSidebar({
                     {section.items.map((item) => (
                       <SidebarMenuItem key={item.id}>
                         <SidebarMenuButton
-                          isActive={activePageId === item.id}
+                          isActive={item.active}
                           tooltip={t(item.labelKey)}
                           render={
                             <IntentLink

@@ -48,6 +48,10 @@ export const routeLoaders = {
     import("@/routes/settings").then((module) => ({
       default: module.SettingsPage,
     })),
+  "/pages": () =>
+    import("@/routes/pages").then((module) => ({
+      default: module.PagesPage,
+    })),
   "/profile": () =>
     import("@/routes/profile").then((module) => ({
       default: module.ProfilePage,

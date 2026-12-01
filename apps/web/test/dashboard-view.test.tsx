@@ -12,6 +12,12 @@ vi.mock("@/pages/dashboard/hooks/use-task-summary", () => ({
   useTaskSummary: vi.fn(),
 }))
 
+// The Dashboard header's access-settings action is exercised at the E2E seam;
+// the dashboard view harness only needs the header's live status and title.
+vi.mock("@/components/access-settings-dialog", () => ({
+  AccessSettingsAction: () => null,
+}))
+
 class ResizeObserverStub {
   observe(): void {}
   unobserve(): void {}

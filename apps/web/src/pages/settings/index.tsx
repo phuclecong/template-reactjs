@@ -1,6 +1,7 @@
 import { useTheme } from "next-themes"
 import { useTranslation } from "react-i18next"
 import { Button } from "@workspace/ui/components/button"
+import { AccessSettingsAction } from "@/components/access-settings-dialog"
 import { formatCurrency } from "@/utils/currency"
 
 /** A representative amount used only to demonstrate locale currency formatting. */
@@ -14,7 +15,10 @@ export function SettingsView() {
 
   return (
     <div className="flex max-w-lg flex-col gap-8 p-6 text-sm">
-      <h1 className="text-lg font-medium">{t("settings.title")}</h1>
+      <div className="flex items-center justify-between gap-2">
+        <h1 className="text-lg font-medium">{t("settings.title")}</h1>
+        <AccessSettingsAction pageId="settings" />
+      </div>
 
       <section className="flex flex-col gap-2">
         <h2 className="font-medium">{t("settings.theme.title")}</h2>

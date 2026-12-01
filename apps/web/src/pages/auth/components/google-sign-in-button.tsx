@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { useTheme } from "next-themes"
 import { Button } from "@workspace/ui/components/button"
 import i18n from "@/utils/i18n"
+import { resolvePostLoginPath } from "@/utils/post-login"
 
 /**
  * The Google sign-in control shared by the sign-in and register pages.
@@ -54,7 +55,9 @@ export function GoogleSignInButton() {
               )
               return
             }
-            window.location.assign(result.redirectTo ?? "/dashboard")
+            void resolvePostLoginPath(result.redirectTo).then((path) =>
+              window.location.assign(path)
+            )
           },
           onError: (err) => {
             setError(err instanceof Error ? err.message : t("google.failed"))

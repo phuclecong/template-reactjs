@@ -31,6 +31,7 @@ export const vi: Translation = {
       users: "Người dùng",
       roles: "Vai trò",
       settings: "Cài đặt",
+      pages: "Trang",
       profile: "Hồ sơ",
     },
     section: {
@@ -542,6 +543,19 @@ export const vi: Translation = {
     bodyGeneric: "Bạn không có quyền truy cập vào trang này.",
     goHome: "Đi tới {{page}}",
     goProfile: "Đi tới Hồ sơ",
+  },
+  pages: {
+    title: "Trang",
+    loading: "Đang tải trang…",
+    manage: "Quản lý quyền truy cập",
+    manageAccess: "Quản lý quyền truy cập cho {{page}}",
+    columns: {
+      page: "Trang",
+      accessMode: "Chế độ truy cập",
+      admins: "Quản trị viên trang",
+      permissions: "Quyền trang",
+      actions: "Hành động",
+    },
   },
   validation: {
     required: "Trường này là bắt buộc.",
