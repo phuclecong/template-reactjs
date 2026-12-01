@@ -5,13 +5,10 @@ import { IntentLink } from "@/components/intent-link"
 import { useTranslation } from "react-i18next"
 import { useLogout } from "@refinedev/core"
 import { formatRoleTitles } from "@/utils/role-titles"
+import { NAV_SECTIONS, pageById, pageForPathname } from "@/pages/registry"
 import {
   ChevronRightIcon,
-  ClipboardListIcon,
-  LayoutDashboardIcon,
   LogOutIcon,
-  SettingsIcon,
-  ShieldIcon,
   UserIcon,
   UsersIcon,
 } from "lucide-react"
@@ -51,49 +48,18 @@ interface AppSidebarUser {
 }
 
 /**
- * The dashboard navigation. Two collapsible sections — "Manage" (Tasks, Users)
- * and "Preferences" (Settings) — rendered as static links (ADR-0002 keeps the
- * shell hand-rolled rather than Refine resource-driven), with the active item
- * derived from the current route and the User's identity in the footer.
+ * The dashboard navigation, derived from the shared Page registry (ADR-0027):
+ * two collapsible sections — "Manage" (Tasks, Users, Roles) and "Preferences"
+ * (Settings) — with Dashboard kept out of the sections as the header title
+ * destination. The active item is resolved from the current pathname through
+ * the registry's pathname resolver.
  */
-const NAV_SECTIONS = [
-  {
-    key: "manage",
-    labelKey: "shell.section.manage",
-    items: [
-      {
-        key: "tasks",
-        labelKey: "shell.nav.tasks",
-        url: "/tasks",
-        icon: ClipboardListIcon,
-      },
-      {
-        key: "users",
-        labelKey: "shell.nav.users",
-        url: "/users",
-        icon: UsersIcon,
-      },
-      {
-        key: "roles",
-        labelKey: "shell.nav.roles",
-        url: "/roles",
-        icon: ShieldIcon,
-      },
-    ],
-  },
-  {
-    key: "preferences",
-    labelKey: "shell.section.preferences",
-    items: [
-      {
-        key: "settings",
-        labelKey: "shell.nav.settings",
-        url: "/settings",
-        icon: SettingsIcon,
-      },
-    ],
-  },
-] as const
+const SIDEBAR_SECTIONS = NAV_SECTIONS.map((section) => ({
+  ...section,
+  items: section.pageIds.map((id) => pageById(id)),
+}))
+
+const DASHBOARD = pageById("dashboard")
 
 export function AppSidebar({
   user,
@@ -106,6 +72,9 @@ export function AppSidebar({
   // Every held Role is visible; the helper sorts defensively rather than
   // trusting the session projection's order.
   const roleTitles = formatRoleTitles(user.roles)
+  // The Page owning the current pathname, used to keep the nav highlight
+  // identical to the pre-registry behaviour for top-level and nested paths.
+  const activePageId = pageForPathname(pathname)?.id
 
   // The mobile sidebar renders as an overlay sheet, so following a link should
   // dismiss it rather than leave it covering the destination page.
@@ -127,16 +96,16 @@ export function AppSidebar({
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton
-              render={<IntentLink to="/dashboard" onClick={handleNavigate} />}
+              render={<IntentLink to={DASHBOARD.path} onClick={handleNavigate} />}
             >
-              <LayoutDashboardIcon />
-              <span className="truncate">{t("shell.title")}</span>
+              <DASHBOARD.icon />
+              <span className="truncate">{t(DASHBOARD.labelKey)}</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent className="gap-0">
-        {NAV_SECTIONS.map((section) => (
+        {SIDEBAR_SECTIONS.map((section) => (
           <Collapsible
             key={section.key}
             defaultOpen
@@ -156,16 +125,13 @@ export function AppSidebar({
                 <SidebarGroupContent>
                   <SidebarMenu>
                     {section.items.map((item) => (
-                      <SidebarMenuItem key={item.key}>
+                      <SidebarMenuItem key={item.id}>
                         <SidebarMenuButton
-                          isActive={
-                            pathname === item.url ||
-                            pathname.startsWith(`${item.url}/`)
-                          }
+                          isActive={activePageId === item.id}
                           tooltip={t(item.labelKey)}
                           render={
                             <IntentLink
-                              to={item.url}
+                              to={item.path}
                               onClick={handleNavigate}
                             />
                           }

@@ -38,5 +38,7 @@ export type {
   UserRecord,
 } from "./collections"
 export type { TokenClaims } from "./auth"
+export { PAGE_IDS } from "./page-access"
+export type { PageId } from "./page-access"
 /** Generated contract types (ADR-0001); consumers must not redeclare shapes. */
 export type { components, operations, paths } from "./generated/api"
