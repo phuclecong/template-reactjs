@@ -72,6 +72,40 @@ _Avoid_: Batch update, mass edit
 The shared write path for a Bulk action: guard the selection, send one request, report per-row failures, emit the business event, clear the selection, and invalidate the list.
 _Avoid_: Batch pipeline, bulk flow
 
+### Page access
+
+**Page**:
+A top-level destination in the App shell whose access is administered: Dashboard, Tasks, Users, Roles, or Settings. Paths nested under a Page belong to it; Profile and the authentication pages are not Pages.
+_Avoid_: Screen, view, route, section
+
+**No-access page**:
+The in-shell surface shown when a User opens a Page they may not view; it is not a Page.
+_Avoid_: 403 page, error page
+
+**Page access settings**:
+The access rules a Page carries: its access mode, its page admins, and its page permissions.
+_Avoid_: Page permissions (for this sense), ACL, sharing settings
+
+**Page access mode**:
+Whether a Page is `public` — any User may view and edit it — or `private` — only its Administrators, page admins, and permission holders may access it.
+_Avoid_: Page visibility, visibility, sharing, access level
+
+**Page admin**:
+A User or Role that administers a Page's access settings and has full view and edit access to it; a Page has one or more Page admins. A Page admin need not be an Administrator.
+_Avoid_: Page owner, owner, page administrator
+
+**Page permission**:
+A View permission or Edit permission on a private Page given to a User or Role. Administrators and Page admins have access without one.
+_Avoid_: Page grant, grant, share, ACL entry
+
+**View permission**:
+A Page permission that lets a User open a Page and use its read actions.
+_Avoid_: View right, view grant, read access
+
+**Edit permission**:
+A Page permission that lets a User use a Page's write actions; every Edit permission includes the View permission.
+_Avoid_: Edit right, edit grant, write access
+
 ### Authentication
 
 **Google sign-in**:

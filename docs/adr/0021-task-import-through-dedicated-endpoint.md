@@ -73,3 +73,7 @@ enforced in the dialog and re-checked by the endpoint.
 - The default Refine path (`useImport`) is intentionally unused. A future
   reader should not "simplify" the import hook back to it without reopening
   this ADR.
+- **Superseded in part by ADR-0027**: import is no longer Administrator-only.
+  It follows the Tasks Page's Edit permission; `accessControlProvider` still
+  exposes the `import` action, now derived from Page access, and the endpoint
+  still returns 403 independently.
