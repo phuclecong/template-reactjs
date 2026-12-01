@@ -86,7 +86,7 @@ export async function ensureSeedUsers(): Promise<void> {
   if (!users.findFirst((query) => query.where({ id: "usr_admin" }))) {
     await users.create({
       id: "usr_admin",
-      name: "Ada Admin",
+      name: "John Doe Admin",
       email: "admin@example.com",
       roleId: ADMIN_ROLE_ID,
       password: "adminpass",
@@ -96,7 +96,7 @@ export async function ensureSeedUsers(): Promise<void> {
   if (!users.findFirst((query) => query.where({ id: "usr_member" }))) {
     await users.create({
       id: "usr_member",
-      name: "Mia Member",
+      name: "Alice Member",
       email: "member@example.com",
       roleId: MEMBER_ROLE_ID,
       password: "memberpass",
@@ -106,9 +106,17 @@ export async function ensureSeedUsers(): Promise<void> {
 }
 
 /**
- * The Role seed: the two System Roles plus 58 demo Roles, for 60 total.
- * Demo Roles have no Users and carry deterministic, varied statuses and
- * timestamps so filter and sort behavior is reproducible.
+ * Deterministic timestamp for the Nth demo Role. A fixed epoch is used instead
+ * of `nowIso()` so the seed is stable across reloads and test runs.
+ */
+function demoSeedTimestamp(index: number): string {
+  return new Date(Date.UTC(2026, 0, 1 + index, 9, 0, 0)).toISOString()
+}
+
+/**
+ * The Role seed: the two System Roles plus six demo Roles, for eight total.
+ * Demo Roles have no Users and carry deterministic timestamps so filter and
+ * sort behavior is reproducible.
  */
 export function roleSeeds(): RoleRecord[] {
   const systemRoles: RoleRecord[] = [
@@ -130,20 +138,56 @@ export function roleSeeds(): RoleRecord[] {
     },
   ]
 
-  const demoRoles: RoleRecord[] = []
-  for (let i = 0; i < 58; i++) {
-    const num = i + 1
-    demoRoles.push({
-      id: `rol_demo_${String(num).padStart(2, "0")}`,
-      title: `Demo Role ${String(num).padStart(2, "0")}`,
-      description: i % 4 === 0 ? null : `Description for demo role ${num}`,
-      status: i % 2 === 0 ? "active" : "inactive",
-      // Distinct instants spread across January–February 2026.
-      createdAt: new Date(Date.UTC(2026, 0, 1 + i, 12, 0, 0)).toISOString(),
-      // Distinct instants spread across March–April 2026.
-      updatedAt: new Date(Date.UTC(2026, 2, 1 + i, 9, 30, 0)).toISOString(),
-    })
-  }
+  const demoRoles: RoleRecord[] = [
+    {
+      id: "rol_manager",
+      title: "Manager",
+      description: "Oversees team delivery and approves work.",
+      status: "active",
+      createdAt: demoSeedTimestamp(4),
+      updatedAt: demoSeedTimestamp(10),
+    },
+    {
+      id: "rol_leader",
+      title: "Leader",
+      description: "Coordinates projects and guides the team.",
+      status: "active",
+      createdAt: demoSeedTimestamp(5),
+      updatedAt: demoSeedTimestamp(11),
+    },
+    {
+      id: "rol_developer",
+      title: "Developer",
+      description: "Builds and maintains the product code.",
+      status: "active",
+      createdAt: demoSeedTimestamp(6),
+      updatedAt: demoSeedTimestamp(12),
+    },
+    {
+      id: "rol_designer",
+      title: "Designer",
+      description: "Shapes the product visual and interaction design.",
+      status: "active",
+      createdAt: demoSeedTimestamp(7),
+      updatedAt: demoSeedTimestamp(13),
+    },
+    {
+      id: "rol_tester",
+      title: "Tester",
+      description: "Verifies features and guards against regressions.",
+      status: "active",
+      createdAt: demoSeedTimestamp(7),
+      updatedAt: demoSeedTimestamp(13),
+    },
+    {
+      id: "rol_writer",
+      title: "Writer",
+      description: "Produces documentation and user-facing content.",
+      status: "inactive",
+      createdAt: demoSeedTimestamp(7),
+      updatedAt: demoSeedTimestamp(13),
+    },
+  ]
 
   return [...systemRoles, ...demoRoles]
 }

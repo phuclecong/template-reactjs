@@ -18,12 +18,12 @@ describe("role policy", () => {
   it("recognizes the Administrator System Role", () => {
     expect(isAdministratorRole(ADMIN_ROLE_ID)).toBe(true)
     expect(isAdministratorRole(MEMBER_ROLE_ID)).toBe(false)
-    expect(isAdministratorRole("rol_demo_01")).toBe(false)
+    expect(isAdministratorRole("rol_developer")).toBe(false)
   })
 
   it("recognizes every System Role and nothing else", () => {
     expect(SYSTEM_ROLE_IDS.every((roleId) => isSystemRole(roleId))).toBe(true)
-    expect(isSystemRole("rol_demo_01")).toBe(false)
+    expect(isSystemRole("rol_developer")).toBe(false)
     expect(isSystemRole("")).toBe(false)
   })
 })

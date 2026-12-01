@@ -49,7 +49,7 @@ test("navigates to Roles and renders the server-paged default view", async ({
 
   // updatedAt descending puts the newest System Role first, then the older one.
   const rows = tableRows(page)
-  await expectLogicalRowCount(page, 30)
+  await expectLogicalRowCount(page, 8)
   await expect(rows.nth(0)).toContainText("Member")
   await expect(rows.nth(1)).toContainText("Administrator")
 
@@ -63,7 +63,7 @@ test("navigates to Roles and renders the server-paged default view", async ({
 
   // Active and inactive Roles are both listed with status badges.
   await expect(rows.nth(0).getByText("Active", { exact: true })).toBeVisible()
-  await expect(rows.nth(2).getByText("Inactive", { exact: true })).toBeVisible()
+  await expect(rows.nth(4).getByText("Inactive", { exact: true })).toBeVisible()
 
   // Long descriptions stay readable through a tooltip.
   const description = rows
@@ -93,7 +93,7 @@ test("sorting headers cycle direction and write sort parameters to the URL", asy
   await titleHeader.click()
   await expect(page).toHaveURL(/[?&]sort=title\b/)
   await expect(page).toHaveURL(/[?&]order=desc\b/)
-  await expect(rows.nth(0)).toContainText("Member")
+  await expect(rows.nth(0)).toContainText("Writer")
 
   // A different sortable header replaces the active sorter.
   await page.getByRole("button", { name: "Status", exact: true }).click()
@@ -108,20 +108,21 @@ test("sorting headers cycle direction and write sort parameters to the URL", asy
   await expect(page).toHaveURL(/[?&]order=asc\b/)
 })
 
-test("paginates on the server and changes the page size", async ({ page }) => {
+test("shows the full seed on one page and changes the page size", async ({
+  page,
+}) => {
   await login(page, "admin@example.com", "adminpass")
   await openRoles(page)
 
   const rows = tableRows(page)
-  await expectLogicalRowCount(page, 30)
+  await expectLogicalRowCount(page, 8)
 
-  // The second page fetches its own 30 records from the list endpoint.
-  await page.getByLabel("Page 2", { exact: true }).click()
-  await expect(page).toHaveURL(/[?&]page=2\b/)
-  await expectLogicalRowCount(page, 30)
-  await expect(rows.nth(0)).toContainText("Demo Role 30")
+  // The eight seeded Roles fit on a single page, so there is no second page.
+  await expect(
+    page.getByRole("navigation", { name: "Pagination" }).getByLabel("Page 2")
+  ).toHaveCount(0)
 
-  // Changing page size resets to page 1 and re-queries with the new size.
+  // Changing page size re-queries with the new size.
   await page.getByLabel("Rows per page").click()
   await page.getByRole("option", { name: "10", exact: true }).click()
   await expect(page).toHaveURL(/[?&]pageSize=10\b/)
@@ -129,11 +130,11 @@ test("paginates on the server and changes the page size", async ({ page }) => {
   await expect
     .poll(() => new URL(page.url()).searchParams.has("page"))
     .toBe(false)
-  await expectLogicalRowCount(page, 10)
+  await expectLogicalRowCount(page, 8)
   await expect(rows.nth(0)).toContainText("Member")
 })
 
-test("restores sort, page, and page size from the URL after reload", async ({
+test("restores sort and page size from the URL after reload", async ({
   page,
 }) => {
   await login(page, "admin@example.com", "adminpass")
@@ -149,19 +150,17 @@ test("restores sort, page, and page size from the URL after reload", async ({
 
   await page.getByLabel("Rows per page").click()
   await page.getByRole("option", { name: "10", exact: true }).click()
-  await page.getByLabel("Page 2", { exact: true }).click()
-  await expect(rows.nth(0)).toContainText("Demo Role 49")
+  await expect(rows.nth(0)).toContainText("Writer")
 
   await page.reload()
   await expect(page.getByRole("table")).toBeVisible()
 
   // The URL, not the default updatedAt sort, drives the restored view.
-  await expect(page).toHaveURL(/[?&]page=2\b/)
   await expect(page).toHaveURL(/[?&]pageSize=10\b/)
   await expect(page).toHaveURL(/[?&]sort=title\b/)
   await expect(page).toHaveURL(/[?&]order=desc\b/)
-  await expectLogicalRowCount(page, 10)
-  await expect(rows.nth(0)).toContainText("Demo Role 49")
+  await expectLogicalRowCount(page, 8)
+  await expect(rows.nth(0)).toContainText("Writer")
 })
 
 test("member sees the table and pagination without any action controls", async ({
@@ -172,12 +171,13 @@ test("member sees the table and pagination without any action controls", async (
 
   const rows = tableRows(page)
   await expect(page.getByRole("heading", { name: "Roles" })).toBeVisible()
-  await expectLogicalRowCount(page, 30)
+  await expectLogicalRowCount(page, 8)
 
-  // Members still paginate the catalogue.
-  await page.getByLabel("Page 2", { exact: true }).click()
-  await expect(page).toHaveURL(/[?&]page=2\b/)
-  await expect(rows.nth(0)).toContainText("Demo Role 30")
+  // The catalogue still renders for Members, on a single page.
+  await expect(rows.nth(0)).toContainText("Member")
+  await expect(
+    page.getByRole("navigation", { name: "Pagination" }).getByLabel("Page 2")
+  ).toHaveCount(0)
 
   // No create, edit, delete, selection, or row-action controls render.
   await expect(

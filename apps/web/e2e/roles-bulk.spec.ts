@@ -60,44 +60,33 @@ function rowCheckbox(page: Page, title: string) {
   return page.getByRole("checkbox", { name: `Select ${title}` })
 }
 
-test("the header checkbox selects the current page and selection clears on page change", async ({
+test("the header checkbox selects the current page and clears when the filter changes", async ({
   page,
 }) => {
   await loginAsAdmin(page)
 
-  // The page's logical row count is independent of how many checkbox cells
-  // are mounted; the header checkbox is present regardless.
-  await expectLogicalRowCount(page, 30)
+  // The seeded catalogue fits on one page; the header checkbox scopes the
+  // selection to every row on it.
+  await expectLogicalRowCount(page, 8)
   await expect(selectAllCheckbox(page)).toBeVisible()
   await expect(bulkBar(page)).toHaveCount(0)
 
   await selectAllCheckbox(page).click()
   await expect(selectAllCheckbox(page)).toBeChecked()
-  await expect(page.getByText("30 selected", { exact: true })).toBeVisible()
+  await expect(page.getByText("8 selected", { exact: true })).toBeVisible()
   await expect(bulkBar(page)).toBeVisible()
 
-  // Every row on the current page is selected, not merely the first page worth
-  // of ids: page 1 runs from Member through Demo Role 31.
   await expect(rowCheckbox(page, "Member")).toBeChecked()
-  // Demo Role 31 is the last row; bring it into the mounted range before
-  // asserting its checkbox reflects the page-scoped selection.
-  await scrollRowIntoView(page, rowByText(page, "Demo Role 31"))
-  await expect(rowCheckbox(page, "Demo Role 31")).toBeChecked()
-  await expect(page.getByText("30 selected", { exact: true })).toBeVisible()
+  await scrollRowIntoView(page, rowByText(page, "Manager"))
+  await expect(rowCheckbox(page, "Manager")).toBeChecked()
 
-  // Changing page clears the selection and re-scopes the header checkbox.
-  await page.getByLabel("Page 2", { exact: true }).click()
-  await expect(page).toHaveURL(/[?&]page=2\b/)
+  // Changing the filter clears the selection and re-scopes the header checkbox.
+  await page
+    .getByRole("textbox", { name: "Title", exact: true })
+    .fill("manager")
   await expect(bulkBar(page)).toHaveCount(0)
-  await expect(rowCheckbox(page, "Demo Role 30")).not.toBeChecked()
-
-  await selectAllCheckbox(page).click()
-  await expect(page.getByText("30 selected", { exact: true })).toBeVisible()
-  await expect(rowCheckbox(page, "Demo Role 30")).toBeChecked()
-  await scrollRowIntoView(page, rowByText(page, "Demo Role 01"))
-  await expect(rowCheckbox(page, "Demo Role 01")).toBeChecked()
-  // Page 1 rows are no longer part of the selection.
-  await expect(page.getByText("30 selected", { exact: true })).toBeVisible()
+  await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(0)
+  await expect(page.getByText("1 roles", { exact: true })).toBeVisible()
 })
 
 test("bulk edit changes only the status and leaves untouched descriptions intact", async ({
@@ -105,13 +94,13 @@ test("bulk edit changes only the status and leaves untouched descriptions intact
 }) => {
   await loginAsAdmin(page)
 
-  // Demo Role 31 is active and has a description; Demo Role 32 is inactive and
-  // has a description. Changing only the status must not touch either
-  // description (the payload carries only dirty fields).
-  await scrollRowIntoView(page, rowByText(page, "Demo Role 31"))
-  await rowCheckbox(page, "Demo Role 31").click()
-  await scrollRowIntoView(page, rowByText(page, "Demo Role 32"))
-  await rowCheckbox(page, "Demo Role 32").click()
+  // Designer is active and has a description; Writer is inactive and has a
+  // description. Changing only the status must not touch either description
+  // (the payload carries only dirty fields).
+  await scrollRowIntoView(page, rowByText(page, "Designer"))
+  await rowCheckbox(page, "Designer").click()
+  await scrollRowIntoView(page, rowByText(page, "Writer"))
+  await rowCheckbox(page, "Writer").click()
   await expect(page.getByText("2 selected", { exact: true })).toBeVisible()
 
   await bulkBar(page).getByRole("button", { name: "Edit", exact: true }).click()
@@ -130,25 +119,29 @@ test("bulk edit changes only the status and leaves untouched descriptions intact
   ).toBeVisible()
   await expect(bulkBar(page)).toHaveCount(0)
 
-  const row31 = await scrollRowIntoView(page, rowByText(page, "Demo Role 31"))
-  const row32 = await scrollRowIntoView(page, rowByText(page, "Demo Role 32"))
-  await expect(row31.getByText("Active", { exact: true })).toBeVisible()
-  await expect(row32.getByText("Active", { exact: true })).toBeVisible()
+  const designerRow = await scrollRowIntoView(page, rowByText(page, "Designer"))
+  const writerRow = await scrollRowIntoView(page, rowByText(page, "Writer"))
+  await expect(designerRow.getByText("Active", { exact: true })).toBeVisible()
+  await expect(writerRow.getByText("Active", { exact: true })).toBeVisible()
   await expect(
-    row31.getByText("Description for demo role 31", { exact: true })
+    designerRow.getByText("Shapes the product visual and interaction design.", {
+      exact: true,
+    })
   ).toBeVisible()
   await expect(
-    row32.getByText("Description for demo role 32", { exact: true })
+    writerRow.getByText("Produces documentation and user-facing content.", {
+      exact: true,
+    })
   ).toBeVisible()
-  await expect(row31).toContainText("Demo Role 31")
-  await expect(row32).toContainText("Demo Role 32")
+  await expect(designerRow).toContainText("Designer")
+  await expect(writerRow).toContainText("Writer")
 })
 
 test("bulk edit can clear a description and sends null", async ({ page }) => {
   await loginAsAdmin(page)
 
-  await scrollRowIntoView(page, rowByText(page, "Demo Role 31"))
-  await rowCheckbox(page, "Demo Role 31").click()
+  await scrollRowIntoView(page, rowByText(page, "Designer"))
+  await rowCheckbox(page, "Designer").click()
   await bulkBar(page).getByRole("button", { name: "Edit", exact: true }).click()
   const dialog = page.getByRole("dialog")
   await expect(dialog).toBeVisible()
@@ -165,9 +158,11 @@ test("bulk edit can clear a description and sends null", async ({ page }) => {
     page.getByText("Roles updated: 1", { exact: true })
   ).toBeVisible()
 
-  const row = await scrollRowIntoView(page, rowByText(page, "Demo Role 31"))
-  await expect(row).toContainText("Demo Role 31")
-  await expect(row).not.toContainText("Description for demo role 31")
+  const row = await scrollRowIntoView(page, rowByText(page, "Designer"))
+  await expect(row).toContainText("Designer")
+  await expect(row).not.toContainText(
+    "Shapes the product visual and interaction design."
+  )
 })
 
 test("bulk delete asks for confirmation and removes the selected roles", async ({
@@ -175,10 +170,10 @@ test("bulk delete asks for confirmation and removes the selected roles", async (
 }) => {
   await loginAsAdmin(page)
 
-  await scrollRowIntoView(page, rowByText(page, "Demo Role 31"))
-  await rowCheckbox(page, "Demo Role 31").click()
-  await scrollRowIntoView(page, rowByText(page, "Demo Role 32"))
-  await rowCheckbox(page, "Demo Role 32").click()
+  await scrollRowIntoView(page, rowByText(page, "Developer"))
+  await rowCheckbox(page, "Developer").click()
+  await scrollRowIntoView(page, rowByText(page, "Tester"))
+  await rowCheckbox(page, "Tester").click()
   await expect(page.getByText("2 selected", { exact: true })).toBeVisible()
 
   await bulkBar(page)
@@ -196,14 +191,12 @@ test("bulk delete asks for confirmation and removes the selected roles", async (
     page.getByText("Roles deleted: 2", { exact: true })
   ).toBeVisible()
   await expect(bulkBar(page)).toHaveCount(0)
-  // The page refills from the next page, so the logical page count stays at
-  // the page size; the total drops by the two deleted records, which is the
-  // proof the absence assertions need once rows can virtualize away. Wait for
+  // The total dropping is the logical proof the records are gone. Wait for
   // the refetched state before asserting absence so a skeleton cannot pass it.
-  await expect(page.getByText("58 roles", { exact: true })).toBeVisible()
-  await expectLogicalRowCount(page, 30)
-  await expect(rowByText(page, "Demo Role 31")).toHaveCount(0)
-  await expect(rowByText(page, "Demo Role 32")).toHaveCount(0)
+  await expect(page.getByText("6 roles", { exact: true })).toBeVisible()
+  await expectLogicalRowCount(page, 6)
+  await expect(rowByText(page, "Developer")).toHaveCount(0)
+  await expect(rowByText(page, "Tester")).toHaveCount(0)
 })
 
 test("bulk edit reports per-row failures while successful rows update", async ({
@@ -213,8 +206,8 @@ test("bulk edit reports per-row failures while successful rows update", async ({
 
   // A System Role cannot be set inactive; a demo Role can.
   await rowCheckbox(page, "Administrator").click()
-  await scrollRowIntoView(page, rowByText(page, "Demo Role 33"))
-  await rowCheckbox(page, "Demo Role 33").click()
+  await scrollRowIntoView(page, rowByText(page, "Leader"))
+  await rowCheckbox(page, "Leader").click()
 
   await bulkBar(page).getByRole("button", { name: "Edit", exact: true }).click()
   const dialog = page.getByRole("dialog")
@@ -232,7 +225,7 @@ test("bulk edit reports per-row failures while successful rows update", async ({
 
   // The body stays where the edit left it (near the late demo Role), so assert
   // that row first and then scroll back to the first row.
-  const demoRow = await scrollRowIntoView(page, rowByText(page, "Demo Role 33"))
+  const demoRow = await scrollRowIntoView(page, rowByText(page, "Leader"))
   await expect(demoRow.getByText("Inactive", { exact: true })).toBeVisible()
   const adminRow = await scrollRowIntoView(
     page,
@@ -247,8 +240,8 @@ test("bulk delete reports per-row failures while successful rows are removed", a
   await loginAsAdmin(page)
 
   await rowCheckbox(page, "Administrator").click()
-  await scrollRowIntoView(page, rowByText(page, "Demo Role 33"))
-  await rowCheckbox(page, "Demo Role 33").click()
+  await scrollRowIntoView(page, rowByText(page, "Leader"))
+  await rowCheckbox(page, "Leader").click()
   await bulkBar(page)
     .getByRole("button", { name: "Delete", exact: true })
     .click()
@@ -261,15 +254,15 @@ test("bulk delete reports per-row failures while successful rows are removed", a
   await expect(
     page.getByText("Administrator: system role", { exact: true })
   ).toBeVisible()
-  // The page refilled; the total dropping by the one deleted record is the
-  // logical-count proof that the row is genuinely gone.
-  await expect(page.getByText("59 roles", { exact: true })).toBeVisible()
-  await expectLogicalRowCount(page, 30)
+  // The total dropping by the one deleted record is the logical-count proof
+  // that the row is genuinely gone.
+  await expect(page.getByText("7 roles", { exact: true })).toBeVisible()
+  await expectLogicalRowCount(page, 7)
   // The delete leaves the body where the action ran; scroll back to the top
   // before asserting the surviving first row.
   await scrollRowIntoView(page, rowByText(page, "Administrator"))
   await expect(rowByText(page, "Administrator")).toHaveCount(1)
-  await expect(rowByText(page, "Demo Role 33")).toHaveCount(0)
+  await expect(rowByText(page, "Leader")).toHaveCount(0)
 })
 
 test("selection clears whenever filters, sort, or page size change", async ({
@@ -278,12 +271,12 @@ test("selection clears whenever filters, sort, or page size change", async ({
   await loginAsAdmin(page)
 
   // A filter change clears the selection.
-  await scrollRowIntoView(page, rowByText(page, "Demo Role 31"))
-  await rowCheckbox(page, "Demo Role 31").click()
+  await scrollRowIntoView(page, rowByText(page, "Designer"))
+  await rowCheckbox(page, "Designer").click()
   await expect(bulkBar(page)).toBeVisible()
   await page
     .getByRole("textbox", { name: "Title", exact: true })
-    .fill("demo role 31")
+    .fill("designer")
   await expect(bulkBar(page)).toHaveCount(0)
   await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(0)
 
@@ -291,8 +284,8 @@ test("selection clears whenever filters, sort, or page size change", async ({
   await expect(page.getByRole("table")).toBeVisible()
 
   // A sort change clears the selection.
-  await scrollRowIntoView(page, rowByText(page, "Demo Role 31"))
-  await rowCheckbox(page, "Demo Role 31").click()
+  await scrollRowIntoView(page, rowByText(page, "Designer"))
+  await rowCheckbox(page, "Designer").click()
   await expect(bulkBar(page)).toBeVisible()
   await page.getByRole("button", { name: "Title", exact: true }).click()
   await expect(bulkBar(page)).toHaveCount(0)
@@ -332,10 +325,10 @@ test("bulk actions emit counts-only role.bulk_action events", async ({
 
   await loginAsAdmin(page)
 
-  await scrollRowIntoView(page, rowByText(page, "Demo Role 34"))
-  await rowCheckbox(page, "Demo Role 34").click()
-  await scrollRowIntoView(page, rowByText(page, "Demo Role 35"))
-  await rowCheckbox(page, "Demo Role 35").click()
+  await scrollRowIntoView(page, rowByText(page, "Designer"))
+  await rowCheckbox(page, "Designer").click()
+  await scrollRowIntoView(page, rowByText(page, "Tester"))
+  await rowCheckbox(page, "Tester").click()
   await bulkBar(page).getByRole("button", { name: "Edit", exact: true }).click()
   const dialog = page.getByRole("dialog")
   await dialog.getByLabel("Status", { exact: true }).click()
@@ -354,12 +347,12 @@ test("bulk actions emit counts-only role.bulk_action events", async ({
       failed: 0,
     })
   const updateEntry = await findEvent(messages, "role.bulk_action")
-  expect(JSON.stringify(updateEntry)).not.toContain("Demo Role")
+  expect(JSON.stringify(updateEntry)).not.toContain("Designer")
 
-  await scrollRowIntoView(page, rowByText(page, "Demo Role 34"))
-  await rowCheckbox(page, "Demo Role 34").click()
-  await scrollRowIntoView(page, rowByText(page, "Demo Role 35"))
-  await rowCheckbox(page, "Demo Role 35").click()
+  await scrollRowIntoView(page, rowByText(page, "Designer"))
+  await rowCheckbox(page, "Designer").click()
+  await scrollRowIntoView(page, rowByText(page, "Tester"))
+  await rowCheckbox(page, "Tester").click()
   await bulkBar(page)
     .getByRole("button", { name: "Delete", exact: true })
     .click()

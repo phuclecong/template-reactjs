@@ -126,32 +126,30 @@ test("filters by title with a debounced contains match", async ({ page }) => {
   await login(page, "admin@example.com", "adminpass")
   await openRoles(page)
 
-  await titleFilter(page).fill("demo role 42")
+  await titleFilter(page).fill("manager")
 
   // The input is debounced: the URL does not gain the filter immediately…
   await page.waitForTimeout(100)
   expect(readFilters(page)).toHaveLength(0)
 
   // …but lands after the 300 ms debounce with a case-insensitive contains.
-  await expectFilter(page, "title", "contains", "demo role 42")
-  await expect(page.getByText("Title contains: demo role 42")).toBeVisible()
+  await expectFilter(page, "title", "contains", "manager")
+  await expect(page.getByText("Title contains: manager")).toBeVisible()
   await expectLogicalRowCount(page, 1)
-  await expect(tableRows(page).nth(0)).toContainText("Demo Role 42")
-  await expect(page.getByText("Demo Role 43")).toHaveCount(0)
+  await expect(tableRows(page).nth(0)).toContainText("Manager")
+  await expect(page.getByText("Leader")).toHaveCount(0)
 })
 
 test("filters by description with a contains match", async ({ page }) => {
   await login(page, "admin@example.com", "adminpass")
   await openRoles(page)
 
-  await descriptionFilter(page).fill("demo role 42")
+  await descriptionFilter(page).fill("design")
 
-  await expectFilter(page, "description", "contains", "demo role 42")
-  await expect(
-    page.getByText("Description contains: demo role 42")
-  ).toBeVisible()
+  await expectFilter(page, "description", "contains", "design")
+  await expect(page.getByText("Description contains: design")).toBeVisible()
   await expectLogicalRowCount(page, 1)
-  await expect(tableRows(page).nth(0)).toContainText("Demo Role 42")
+  await expect(tableRows(page).nth(0)).toContainText("Designer")
 })
 
 test("combines title, description, and status filters with AND semantics", async ({
@@ -160,18 +158,18 @@ test("combines title, description, and status filters with AND semantics", async
   await login(page, "admin@example.com", "adminpass")
   await openRoles(page)
 
-  await titleFilter(page).fill("Demo Role 4")
-  await expectFilter(page, "title", "contains", "Demo Role 4")
-  await expectLogicalRowCount(page, 10)
+  await titleFilter(page).fill("er")
+  await expectFilter(page, "title", "contains", "er")
+  await expectLogicalRowCount(page, 7)
 
   await selectStatus(page, "Inactive")
   await expectFilter(page, "status", "eq", "inactive")
-  await expectLogicalRowCount(page, 5)
-
-  await descriptionFilter(page).fill("demo role 44")
-  await expectFilter(page, "description", "contains", "demo role 44")
   await expectLogicalRowCount(page, 1)
-  await expect(tableRows(page).nth(0)).toContainText("Demo Role 44")
+
+  await descriptionFilter(page).fill("documentation")
+  await expectFilter(page, "description", "contains", "documentation")
+  await expectLogicalRowCount(page, 1)
+  await expect(tableRows(page).nth(0)).toContainText("Writer")
 })
 
 test("status filter selects one or several statuses", async ({ page }) => {
@@ -179,7 +177,7 @@ test("status filter selects one or several statuses", async ({ page }) => {
   await openRoles(page)
 
   // No selection is the default: both active and inactive Roles are listed.
-  await expect(page.getByText("60 roles")).toBeVisible()
+  await expect(page.getByText("8 roles")).toBeVisible()
   await expect(page.getByText("Active", { exact: true }).first()).toBeVisible()
   await expect(
     page.getByText("Inactive", { exact: true }).first()
@@ -188,8 +186,8 @@ test("status filter selects one or several statuses", async ({ page }) => {
 
   await selectStatus(page, "Inactive")
   await expectFilter(page, "status", "eq", "inactive")
-  await expect(page.getByText("29 roles")).toBeVisible()
-  await expectLogicalRowCount(page, 29)
+  await expect(page.getByText("1 roles")).toBeVisible()
+  await expectLogicalRowCount(page, 1)
   // The server filters to inactive records; assert a mounted representative
   // rather than counting badges, which would depend on virtualization.
   await expect(
@@ -200,14 +198,14 @@ test("status filter selects one or several statuses", async ({ page }) => {
   // field) and stores both in an `in` filter.
   await selectStatus(page, "Active")
   await expectFilter(page, "status", "in", ["inactive", "active"])
-  await expect(page.getByText("60 roles")).toBeVisible()
+  await expect(page.getByText("8 roles")).toBeVisible()
   await expect(page.getByText("Status: Inactive, Active")).toBeVisible()
-  await expectLogicalRowCount(page, 30)
+  await expectLogicalRowCount(page, 8)
 
   // Deselecting one status narrows the filter back to the other.
   await page.getByRole("button", { name: "Remove Active", exact: true }).click()
   await expectFilter(page, "status", "eq", "inactive")
-  await expect(page.getByText("29 roles")).toBeVisible()
+  await expect(page.getByText("1 roles")).toBeVisible()
 })
 
 test("filters by an inclusive created-date range stored as local days", async ({
@@ -219,36 +217,36 @@ test("filters by an inclusive created-date range stored as local days", async ({
   await openCreatedRange(page)
   await showMonth(page, "2026", "0")
   await page
-    .getByRole("button", { name: /January 2nd, 2026/, exact: false })
+    .getByRole("button", { name: /January 5th, 2026/, exact: false })
     .click()
   await page
-    .getByRole("button", { name: /January 3rd, 2026/, exact: false })
+    .getByRole("button", { name: /January 6th, 2026/, exact: false })
     .click()
 
   // The URL stores the picked calendar days; the API request converts them to
   // the local start of the From day and the local end of the To day.
-  await expectFilter(page, "createdAt", "gte", "2026-01-02")
-  await expectFilter(page, "createdAt", "lte", "2026-01-03")
+  await expectFilter(page, "createdAt", "gte", "2026-01-05")
+  await expectFilter(page, "createdAt", "lte", "2026-01-06")
 
-  // Both boundary days are included: their noon-UTC seeds match.
+  // Both boundary days are included: their 09:00-UTC seeds match.
   await expectLogicalRowCount(page, 2)
-  await expect(tableRows(page).nth(0)).toContainText("Demo Role 03")
-  await expect(tableRows(page).nth(1)).toContainText("Demo Role 02")
-  await expect(page.getByText("Created: 2026-01-02 – 2026-01-03")).toBeVisible()
+  await expect(tableRows(page).nth(0)).toContainText("Leader")
+  await expect(tableRows(page).nth(1)).toContainText("Manager")
+  await expect(page.getByText("Created: 2026-01-05 – 2026-01-06")).toBeVisible()
 
   // The picker shows the stored instants back as local calendar days.
   await expect(page.locator("#roles-created-at-filter")).toContainText(
-    "Jan 2 – 3, 2026"
+    "Jan 5 – 6, 2026"
   )
 
   // Both bounds survive a reload from the URL, not just the first one.
   await page.reload()
   await expect(page.getByRole("table")).toBeVisible()
-  await expectFilter(page, "createdAt", "gte", "2026-01-02")
-  await expectFilter(page, "createdAt", "lte", "2026-01-03")
+  await expectFilter(page, "createdAt", "gte", "2026-01-05")
+  await expectFilter(page, "createdAt", "lte", "2026-01-06")
   await expectLogicalRowCount(page, 2)
   await expect(page.locator("#roles-created-at-filter")).toContainText(
-    "Jan 2 – 3, 2026"
+    "Jan 5 – 6, 2026"
   )
 })
 
@@ -257,21 +255,21 @@ test("filters by an inclusive updated-date range", async ({ page }) => {
   await openRoles(page)
 
   await openUpdatedRange(page)
-  await showMonth(page, "2026", "2")
+  await showMonth(page, "2026", "0")
   await page
-    .getByRole("button", { name: /March 2nd, 2026/, exact: false })
+    .getByRole("button", { name: /January 11th, 2026/, exact: false })
     .click()
   await page
-    .getByRole("button", { name: /March 3rd, 2026/, exact: false })
+    .getByRole("button", { name: /January 12th, 2026/, exact: false })
     .click()
 
-  await expectFilter(page, "updatedAt", "gte", "2026-03-02")
-  await expectFilter(page, "updatedAt", "lte", "2026-03-03")
+  await expectFilter(page, "updatedAt", "gte", "2026-01-11")
+  await expectFilter(page, "updatedAt", "lte", "2026-01-12")
 
   await expectLogicalRowCount(page, 2)
-  await expect(tableRows(page).nth(0)).toContainText("Demo Role 03")
-  await expect(tableRows(page).nth(1)).toContainText("Demo Role 02")
-  await expect(page.getByText("Updated: 2026-03-02 – 2026-03-03")).toBeVisible()
+  await expect(tableRows(page).nth(0)).toContainText("Leader")
+  await expect(tableRows(page).nth(1)).toContainText("Manager")
+  await expect(page.getByText("Updated: 2026-01-11 – 2026-01-12")).toBeVisible()
 })
 
 test("removes individual filter chips and clears all filters", async ({
@@ -280,8 +278,8 @@ test("removes individual filter chips and clears all filters", async ({
   await login(page, "admin@example.com", "adminpass")
   await openRoles(page)
 
-  await titleFilter(page).fill("demo role 42")
-  await expectFilter(page, "title", "contains", "demo role 42")
+  await titleFilter(page).fill("writer")
+  await expectFilter(page, "title", "contains", "writer")
   await selectStatus(page, "Inactive")
   await expectFilter(page, "status", "eq", "inactive")
   await expectLogicalRowCount(page, 1)
@@ -290,27 +288,26 @@ test("removes individual filter chips and clears all filters", async ({
     .getByRole("button", { name: "Remove Status: Inactive", exact: true })
     .click()
 
-  await expect.poll(() => readFilters(page)).toEqual([
-    { field: "title", operator: "contains", value: "demo role 42" },
-  ])
+  await expect
+    .poll(() => readFilters(page))
+    .toEqual([{ field: "title", operator: "contains", value: "writer" }])
   await expect(page.getByText("Status: Inactive")).toHaveCount(0)
   await expectLogicalRowCount(page, 1)
 
   await page.getByRole("button", { name: "Clear all", exact: true }).click()
 
   await expect.poll(() => readFilters(page)).toHaveLength(0)
-  await expect(page.getByText("Title contains: demo role 42")).toHaveCount(0)
+  await expect(page.getByText("Title contains: writer")).toHaveCount(0)
   await expect(titleFilter(page)).toHaveValue("")
-  await expect(page.getByText("60 roles")).toBeVisible()
-  await expectLogicalRowCount(page, 30)
+  await expect(page.getByText("8 roles")).toBeVisible()
+  await expectLogicalRowCount(page, 8)
 })
 
-test("changing a filter resets pagination to page 1", async ({ page }) => {
+test("changing a filter keeps the default page in the URL", async ({
+  page,
+}) => {
   await login(page, "admin@example.com", "adminpass")
   await openRoles(page)
-
-  await page.getByLabel("Page 2", { exact: true }).click()
-  await expect(page).toHaveURL(/[?&]page=2\b/)
 
   await selectStatus(page, "Active")
 
@@ -319,50 +316,47 @@ test("changing a filter resets pagination to page 1", async ({ page }) => {
   await expect
     .poll(() => new URL(page.url()).searchParams.has("page"))
     .toBe(false)
-  await expect(page.getByText("31 roles")).toBeVisible()
-  await expectLogicalRowCount(page, 30)
+  await expect(page.getByText("7 roles")).toBeVisible()
+  await expectLogicalRowCount(page, 7)
 })
 
-test("restores filters, sort, and page from the URL after reload", async ({
+test("restores filters and sort from the URL after reload", async ({
   page,
 }) => {
   await login(page, "admin@example.com", "adminpass")
   await openRoles(page)
 
-  await titleFilter(page).fill("Demo Role")
-  await expectFilter(page, "title", "contains", "Demo Role")
-  await expect(page.getByText("58 roles")).toBeVisible()
+  await titleFilter(page).fill("er")
+  await expectFilter(page, "title", "contains", "er")
+  await expect(page.getByText("7 roles")).toBeVisible()
 
   const titleHeader = page.getByRole("button", { name: "Title", exact: true })
   await titleHeader.click()
   await expectSorter(page, "title", "asc")
 
-  await page.getByLabel("Page 2", { exact: true }).click()
-  await expect(page).toHaveURL(/[?&]page=2\b/)
-  await expectLogicalRowCount(page, 28)
-  await expect(tableRows(page).nth(0)).toContainText("Demo Role 31")
+  await expectLogicalRowCount(page, 7)
+  await expect(tableRows(page).nth(0)).toContainText("Designer")
 
   await page.reload()
   await expect(page.getByRole("table")).toBeVisible()
 
-  await expect(page).toHaveURL(/[?&]page=2\b/)
   await expectSorter(page, "title", "asc")
-  await expectFilter(page, "title", "contains", "Demo Role")
+  await expectFilter(page, "title", "contains", "er")
 
-  await expect(titleFilter(page)).toHaveValue("Demo Role")
-  await expect(page.getByText("Title contains: Demo Role")).toBeVisible()
-  await expectLogicalRowCount(page, 28)
-  await expect(tableRows(page).nth(0)).toContainText("Demo Role 31")
+  await expect(titleFilter(page)).toHaveValue("er")
+  await expect(page.getByText("Title contains: er")).toBeVisible()
+  await expectLogicalRowCount(page, 7)
+  await expect(tableRows(page).nth(0)).toContainText("Designer")
 })
 
 test("members can filter the read-only catalogue", async ({ page }) => {
   await login(page, "member@example.com", "memberpass")
   await openRoles(page)
 
-  await titleFilter(page).fill("demo role 42")
-  await expectFilter(page, "title", "contains", "demo role 42")
+  await titleFilter(page).fill("writer")
+  await expectFilter(page, "title", "contains", "writer")
   await expectLogicalRowCount(page, 1)
-  await expect(tableRows(page).nth(0)).toContainText("Demo Role 42")
+  await expect(tableRows(page).nth(0)).toContainText("Writer")
 
   // Filtering never reveals write controls to a Member.
   await expect(

@@ -7,6 +7,7 @@ import {
   TABLE_SCROLL,
   expectWindowLocked,
   login,
+  seedRoles,
 } from "./helpers"
 
 type Screen = {
@@ -159,6 +160,8 @@ test("scrolling the body keeps the header and pagination in place", async ({
   page,
 }) => {
   await login(page, "admin@example.com", "adminpass")
+  // Enough Roles to make the body taller than its frame.
+  await seedRoles(page, 52)
 
   for (const path of ["/roles", "/tasks"]) {
     await page.goto(path)
@@ -214,6 +217,8 @@ test("page, page-size, filter, and sort changes return the body to the top", asy
   page,
 }) => {
   await login(page, "admin@example.com", "adminpass")
+  // Enough Roles to page and to overflow the body.
+  await seedRoles(page, 52)
   await page.goto("/roles")
   await expect(page.getByRole("table")).toBeVisible()
   await expectFrameFitted(page)
@@ -238,9 +243,9 @@ test("page, page-size, filter, and sort changes return the body to the top", asy
   await expectResetAfter(async () => {
     await page
       .getByRole("textbox", { name: "Title", exact: true })
-      .fill("Demo Role")
+      .fill("Load Role")
   })
-  await expect(page.getByText("58 roles")).toBeVisible()
+  await expect(page.getByText("52 roles")).toBeVisible()
 
   await expectResetAfter(async () => {
     await page.getByRole("button", { name: "Updated", exact: true }).click()
@@ -358,6 +363,8 @@ test("a very short viewport falls back to content-region scrolling", async ({
 }) => {
   await page.setViewportSize({ width: 1280, height: 420 })
   await login(page, "admin@example.com", "adminpass")
+  // Enough Roles that the frame cannot fit them at this height.
+  await seedRoles(page, 52)
   await page.goto("/roles")
   await expect(page.getByRole("table")).toBeVisible()
 

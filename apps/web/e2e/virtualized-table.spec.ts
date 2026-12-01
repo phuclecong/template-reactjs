@@ -10,11 +10,13 @@ import {
   logicalRowCount,
   rowByText,
   scrollRowIntoView,
+  seedRoles,
   tableRows,
 } from "./helpers"
 
-async function openRoles(page: Page, search = "") {
+async function openRoles(page: Page, search = "", extraRoles = 0) {
   await login(page, "admin@example.com", "adminpass")
+  if (extraRoles > 0) await seedRoles(page, extraRoles)
   await page.goto(`/roles${search}`)
   await expect(page.getByRole("table")).toBeVisible()
 }
@@ -66,7 +68,7 @@ test("virtualizes the body and reveals the last logical row without a gap", asyn
 }) => {
   // A 60-row page is larger than the mounted window at the default desktop
   // viewport, so virtualization is observable through the DOM.
-  await openRoles(page, "?pageSize=100")
+  await openRoles(page, "?pageSize=100", 52)
 
   // The logical page count comes from the row model, not the mounted DOM.
   await expectLogicalRowCount(page, 60)
@@ -77,7 +79,7 @@ test("virtualizes the body and reveals the last logical row without a gap", asyn
 
   // The last row (oldest under the default `updatedAt` descending sort) is not
   // mounted until the body is scrolled.
-  await expect(rowByText(page, "Demo Role 01")).toHaveCount(0)
+  await expect(rowByText(page, "Manager")).toHaveCount(0)
 
   // Two hidden spacer rows frame the mounted window and carry no content.
   const spacers = page.locator(SPACER_ROW)
@@ -90,7 +92,7 @@ test("virtualizes the body and reveals the last logical row without a gap", asyn
   }
 
   await scrollBodyToEnd(page)
-  const lastRow = await scrollRowIntoView(page, rowByText(page, "Demo Role 01"))
+  const lastRow = await scrollRowIntoView(page, rowByText(page, "Manager"))
   await expect(lastRow).toBeVisible()
 
   // No blank gap: at the end of the scroll the last logical row sits flush
@@ -113,7 +115,7 @@ test("virtualizes the body and reveals the last logical row without a gap", asyn
 test("exposes the logical row count and indexes while only some rows are mounted", async ({
   page,
 }) => {
-  await openRoles(page, "?pageSize=100")
+  await openRoles(page, "?pageSize=100", 52)
   await expectLogicalRowCount(page, 60)
 
   // The accessible total covers the logical data rows plus the header.
@@ -136,7 +138,7 @@ test("exposes the logical row count and indexes while only some rows are mounted
 
   // The same contract holds after the window moves.
   await scrollBodyToEnd(page)
-  await scrollRowIntoView(page, rowByText(page, "Demo Role 01"))
+  await scrollRowIntoView(page, rowByText(page, "Manager"))
   await expect(table).toHaveAttribute("aria-rowcount", "61")
 })
 
@@ -220,6 +222,7 @@ test("measures the taller Users role rows without overlap or clipping", async ({
 
 test("a shared or restored URL opens the body at the top", async ({ page }) => {
   await login(page, "admin@example.com", "adminpass")
+  await seedRoles(page, 52)
 
   // Page 2 of the 60-row list is a mid-list URL; the body must still open at
   // its top so the page's first result is visible.
@@ -251,7 +254,7 @@ test("a shared or restored URL opens the body at the top", async ({ page }) => {
 test("focusing a mounted row below the visible edge keeps it clear of the sticky header", async ({
   page,
 }) => {
-  await openRoles(page, "?pageSize=100")
+  await openRoles(page, "?pageSize=100", 52)
 
   // Overscan mounts rows below the visible edge. Pick the first one so the
   // focus scroll has to move the body.
@@ -296,7 +299,7 @@ test("focusing a mounted row below the visible edge keeps it clear of the sticky
 test("keeps the header and pagination pinned while the body scrolls", async ({
   page,
 }) => {
-  await openRoles(page)
+  await openRoles(page, "", 52)
 
   const header = page.getByRole("columnheader", { name: "Title" })
   const headerTop = (await header.boundingBox())?.y ?? 0
@@ -325,7 +328,9 @@ test("keeps the header and pagination pinned while the body scrolls", async ({
 test("selection, select-all, and a bulk action survive scrolling past the window", async ({
   page,
 }) => {
-  await openRoles(page)
+  // 22 extra Roles fill the default 30-row page while leaving the eight
+  // seeded Roles, including the oldest (Manager), on that page.
+  await openRoles(page, "", 22)
 
   const bulkBar = page.getByRole("region", { name: "Bulk actions" })
   const selectAll = page.getByRole("checkbox", {
@@ -333,14 +338,14 @@ test("selection, select-all, and a bulk action survive scrolling past the window
   })
 
   // Select a first-viewport row, then scroll it out of the mounted window.
-  const firstRowCheckbox = page.getByRole("checkbox", { name: "Select Member" })
+  const firstRowCheckbox = tableRows(page).first().getByRole("checkbox")
   await firstRowCheckbox.click()
   await expect(bulkBar).toContainText("1 selected")
 
   await scrollBodyToEnd(page)
   // Wait for the late row to mount; its node is remeasured and rerendered,
   // so the auto-retrying locator is safer than a one-shot scroll into view.
-  await expect(rowByText(page, "Demo Role 31")).toBeVisible()
+  await expect(rowByText(page, "Manager")).toBeVisible()
   await expect(bulkBar).toContainText("1 selected")
 
   // Select-all is page-scoped: it reports every row on the page even though
@@ -348,7 +353,7 @@ test("selection, select-all, and a bulk action survive scrolling past the window
   await selectAll.click()
   await expect(page.getByText("30 selected", { exact: true })).toBeVisible()
   await expect(
-    page.getByRole("checkbox", { name: "Select Demo Role 31" })
+    page.getByRole("checkbox", { name: "Select Manager" })
   ).toBeChecked()
 
   // Clear, then act on a late row: the bulk action receives the unmounted-at-
@@ -356,10 +361,10 @@ test("selection, select-all, and a bulk action survive scrolling past the window
   await selectAll.click()
   await expect(bulkBar).toHaveCount(0)
   await scrollBodyToEnd(page)
-  await expect(rowByText(page, "Demo Role 31")).toBeVisible()
-  await page.getByRole("checkbox", { name: "Select Demo Role 31" }).click()
+  await expect(rowByText(page, "Manager")).toBeVisible()
+  await page.getByRole("checkbox", { name: "Select Manager" }).click()
   await expect(bulkBar).toContainText("1 selected")
-  await expect(rowByText(page, "Demo Role 31")).toBeVisible()
+  await expect(rowByText(page, "Manager")).toBeVisible()
 
   await bulkBar.getByRole("button", { name: "Delete", exact: true }).click()
   const dialog = page.getByRole("alertdialog")
@@ -372,8 +377,8 @@ test("selection, select-all, and a bulk action survive scrolling past the window
     page.getByText("Roles deleted: 1", { exact: true })
   ).toBeVisible()
   // The total dropping is the logical proof; a missing mounted row is not.
-  await expect(page.getByText("59 roles", { exact: true })).toBeVisible()
-  await expectLogicalRowCount(page, 30)
+  await expect(page.getByText("29 roles", { exact: true })).toBeVisible()
+  await expectLogicalRowCount(page, 29)
   await scrollBodyToEnd(page)
-  await expect(rowByText(page, "Demo Role 31")).toHaveCount(0)
+  await expect(rowByText(page, "Manager")).toHaveCount(0)
 })

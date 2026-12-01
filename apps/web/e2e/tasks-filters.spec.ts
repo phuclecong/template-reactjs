@@ -41,7 +41,10 @@ test("filters the table by several statuses", async ({ page }) => {
   // Both are late in the title-sorted page, so scroll them into the mounted
   // range before asserting they exist.
   await expect(
-    await scrollRowIntoView(page, rowByText(page, "Author the OpenAPI contract"))
+    await scrollRowIntoView(
+      page,
+      rowByText(page, "Author the OpenAPI contract")
+    )
   ).toBeVisible()
   await expect(
     await scrollRowIntoView(page, rowByText(page, "Build the MSW mock"))
@@ -85,13 +88,13 @@ test("filters the table by several priorities", async ({ page }) => {
   await expect(page).toHaveURL(/priority=low(?:%2C|,)high/)
   // low and high rows remain; medium and no-priority rows disappear.
   await expect(
-    await scrollRowIntoView(
-      page,
-      rowByText(page, "Draft the release notes #3")
-    )
+    await scrollRowIntoView(page, rowByText(page, "Draft the release notes #3"))
   ).toBeVisible()
   await expect(
-    await scrollRowIntoView(page, rowByText(page, "Author the OpenAPI contract"))
+    await scrollRowIntoView(
+      page,
+      rowByText(page, "Author the OpenAPI contract")
+    )
   ).toBeVisible()
   await expect(
     page.getByText("Build the MSW mock", { exact: true })
@@ -106,7 +109,10 @@ test("filters the table by several priorities", async ({ page }) => {
   await expect(page).toHaveURL(/priority=high/)
   await expect(page).not.toHaveURL(/priority=.*low/)
   await expect(
-    await scrollRowIntoView(page, rowByText(page, "Author the OpenAPI contract"))
+    await scrollRowIntoView(
+      page,
+      rowByText(page, "Author the OpenAPI contract")
+    )
   ).toBeVisible()
   await expect(
     page.getByText("Draft the release notes #3", { exact: true })
@@ -120,17 +126,23 @@ test("filters the table by several assignees including Unassigned", async ({
   await openTasks(page)
 
   await page.getByLabel("Assignee").click()
-  await page.getByRole("option", { name: "Ada Admin" }).click()
+  await page.getByRole("option", { name: "John Doe Admin" }).click()
   await page.getByRole("option", { name: "Unassigned" }).click()
 
   // The URL keeps the selection comma-joined, using ids and the sentinel.
   await expect(page).toHaveURL(/assignee=usr_admin(?:%2C|,)unassigned/)
   // Admin-owned and unassigned rows remain; member-owned rows disappear.
   await expect(
-    await scrollRowIntoView(page, rowByText(page, "Author the OpenAPI contract"))
+    await scrollRowIntoView(
+      page,
+      rowByText(page, "Author the OpenAPI contract")
+    )
   ).toBeVisible()
   await expect(
-    await scrollRowIntoView(page, rowByText(page, "Document the API contract #8"))
+    await scrollRowIntoView(
+      page,
+      rowByText(page, "Document the API contract #8")
+    )
   ).toBeVisible()
   await expect(
     page.getByText("Build the MSW mock", { exact: true })
@@ -145,7 +157,10 @@ test("filters the table by several assignees including Unassigned", async ({
   await expect(page).toHaveURL(/assignee=usr_admin/)
   await expect(page).not.toHaveURL(/assignee=.*unassigned/)
   await expect(
-    await scrollRowIntoView(page, rowByText(page, "Author the OpenAPI contract"))
+    await scrollRowIntoView(
+      page,
+      rowByText(page, "Author the OpenAPI contract")
+    )
   ).toBeVisible()
   await expect(
     page.getByText("Document the API contract #8", { exact: true })

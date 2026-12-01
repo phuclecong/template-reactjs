@@ -35,7 +35,7 @@ test("admin creates, edits, and deletes a task", async ({ page }) => {
   await createDialog.getByLabel("Priority").click()
   await page.getByRole("option", { name: "High" }).click()
   await createDialog.getByLabel("Assignee").click()
-  await page.getByRole("option", { name: "Mia Member" }).click()
+  await page.getByRole("option", { name: "Alice Member" }).click()
   await createDialog.getByLabel("Due date").click()
   await page.getByRole("button", { name: /^Today,/ }).click()
   // The popover stays open after a date pick so a time can be set.
