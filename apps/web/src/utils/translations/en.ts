@@ -27,6 +27,7 @@ export const en = {
     signOut: "Sign out",
     toggleSidebar: "Toggle sidebar",
     nav: {
+      dashboard: "Dashboard",
       tasks: "Tasks",
       users: "Users",
       roles: "Roles",
