@@ -502,8 +502,8 @@ export interface paths {
          */
         get: operations["getPage"];
         /**
-         * Replace a Page's access settings (administrator only)
-         * @description Atomically replaces a Page's access mode, Page admins, and Page permissions, returning the same projection as GET. Last write wins. The replacement is validated before any write: a failed request leaves the previous settings untouched. In this slice only an Administrator may replace settings; delegation to Page admins lands later.
+         * Replace a Page's access settings
+         * @description Atomically replaces a Page's access mode, Page admins, and Page permissions, returning the same projection as GET. Last write wins. The replacement is validated before any write: a failed request leaves the previous settings untouched. An Administrator or one of that Page's Page admins may replace settings.
          */
         put: operations["replacePageSettings"];
         post?: never;

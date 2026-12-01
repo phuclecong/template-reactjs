@@ -174,6 +174,62 @@ export function projectPage(page: PageEntity): PageProjection {
   }
 }
 
+/**
+ * Pages where the stored `admins` array contains exactly one entry and it
+ * matches this subject. The seeded Administrator Role is a different subject,
+ * so a Page whose admins include it is never orphaned by deleting another
+ * subject.
+ */
+export function solePageAdminPages(
+  type: PageSubjectType,
+  id: string
+): PageId[] {
+  return pages
+    .all()
+    .filter(
+      (page) =>
+        page.admins.length === 1 &&
+        page.admins[0]!.type === type &&
+        page.admins[0]!.id === id
+    )
+    .map((page) => page.id as PageId)
+}
+
+/**
+ * Removes a deleted User or Role from every Page's admins and permissions,
+ * touching only the records that actually referenced it. Each changed record
+ * records the deletion actor and a fresh `updatedAt`.
+ */
+export async function removeSubjectFromAllPages(
+  type: PageSubjectType,
+  id: string,
+  actorId: string
+): Promise<void> {
+  for (const page of pages.all()) {
+    const hadAdmin = page.admins.some(
+      (subject) => subject.type === type && subject.id === id
+    )
+    const hadPermission = page.permissions.some(
+      (subject) => subject.type === type && subject.id === id
+    )
+    if (!hadAdmin && !hadPermission) continue
+
+    await pages.update(page, {
+      data(draft) {
+        draft.admins = draft.admins.filter(
+          (subject) => !(subject.type === type && subject.id === id)
+        )
+        draft.permissions = draft.permissions.filter(
+          (subject) => !(subject.type === type && subject.id === id)
+        )
+        draft.updatedAt = new Date().toISOString()
+        draft.updatedBy = actorId
+      },
+      strict: true,
+    })
+  }
+}
+
 /** Projects one stored Page, or null when no record exists for the id. */
 export function getPageProjection(pageId: PageId): PageProjection | null {
   const page = findPage(pageId)

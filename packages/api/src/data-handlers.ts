@@ -29,7 +29,9 @@ import {
   getPageProjection,
   listPagesForActor,
   pageAccessOf,
+  removeSubjectFromAllPages,
   replacePageSettings,
+  solePageAdminPages,
 } from "./page-service"
 import { PAGE_IDS, type PageId } from "./page-access"
 import {
@@ -879,7 +881,10 @@ async function updateRole(
   return ok(toPublicRole(updated))
 }
 
-function deleteRole(request: Request, id: string | undefined): Response {
+async function deleteRole(
+  request: Request,
+  id: string | undefined
+): Promise<Response> {
   const guard = requireAdministrator(request)
   if ("response" in guard) return guard.response
 
@@ -897,6 +902,15 @@ function deleteRole(request: Request, id: string | undefined): Response {
       409
     )
   }
+  const orphaned = solePageAdminPages("role", target.id)
+  if (orphaned.length > 0) {
+    return fail(
+      "last_page_admin",
+      `Cannot delete this Role: it is the sole Page admin of ${orphaned.join(", ")}.`,
+      409
+    )
+  }
+  await removeSubjectFromAllPages("role", target.id, guard.actor.id)
   roles.delete(target)
   return new HttpResponse(null, { status: 204 })
 }
@@ -912,7 +926,7 @@ function parseRoleIds(raw: unknown): string[] | null {
 
 interface BulkFailure {
   id: string
-  reason: "not_found" | "system_role" | "referenced" | "validation"
+  reason: "not_found" | "system_role" | "referenced" | "validation" | "page_admin"
 }
 
 async function bulkUpdateRoles(request: Request): Promise<Response> {
@@ -1035,6 +1049,11 @@ async function bulkDeleteRoles(request: Request): Promise<Response> {
       failed.push({ id, reason: "referenced" })
       continue
     }
+    if (solePageAdminPages("role", id).length > 0) {
+      failed.push({ id, reason: "page_admin" })
+      continue
+    }
+    await removeSubjectFromAllPages("role", id, guard.actor.id)
     roles.delete(target)
     deleted += 1
   }
@@ -1453,7 +1472,7 @@ export const dataHandlers = [
     return ok(toPublicUser(updated))
   }),
 
-  http.delete("*/api/users/:id", ({ request, params }) => {
+  http.delete("*/api/users/:id", async ({ request, params }) => {
     const actor = getAuthUser(request)
     if (!actor) return fail("unauthorized", "Authentication required.", 401)
     if (!isAdministrator(actor)) {
@@ -1464,6 +1483,15 @@ export const dataHandlers = [
       ? users.findFirst((query) => query.where({ id }))
       : undefined
     if (!target) return fail("not_found", "User not found.", 404)
+    const orphaned = solePageAdminPages("user", target.id)
+    if (orphaned.length > 0) {
+      return fail(
+        "last_page_admin",
+        `Cannot delete this User: they are the sole Page admin of ${orphaned.join(", ")}.`,
+        409
+      )
+    }
+    await removeSubjectFromAllPages("user", target.id, actor.id)
     users.delete(target)
     return new HttpResponse(null, { status: 204 })
   }),
@@ -1610,12 +1638,11 @@ export const dataHandlers = [
   http.put("*/api/pages/:id", async ({ request, params }) => {
     const actor = getAuthUser(request)
     if (!actor) return fail("unauthorized", "Authentication required.", 401)
-    // In this slice only an Administrator may replace Page settings.
-    if (!isAdministrator(actor)) {
-      return fail("forbidden", "Administrator role required.", 403)
-    }
     const id = pathParam(params.id)
     if (!isPageId(id)) return fail("not_found", "Page not found.", 404)
+    if (!pageAccessOf(actor)(id).administer) {
+      return fail("forbidden", "You cannot administer this Page.", 403)
+    }
     const body = await readJson(request)
     const result = await replacePageSettings(actor, id, body)
     if (!result.ok) return fail(result.code, result.message, result.status)
