@@ -28,6 +28,7 @@ import { isAdministratorRole, isSystemRole } from "./policy"
 import { TASK_IMPORT_MAX_BYTES, TASK_IMPORT_MAX_ROWS } from "./schemas"
 import {
   getUserByAccessToken,
+  googleLogin,
   loginUser,
   refreshAccessToken,
   registerUser,
@@ -1209,6 +1210,11 @@ export const dataHandlers = [
     return respond(await loginUser(body?.email, body?.password))
   }),
 
+  http.post("*/api/auth/google", async ({ request }) => {
+    const body = await readJson(request)
+    return respond(await googleLogin(body?.idToken))
+  }),
+
   http.post("*/api/auth/refresh", async ({ request }) => {
     const body = await readJson(request)
     return respond(refreshAccessToken(body?.refreshToken))
@@ -1485,6 +1491,10 @@ export const dataHandlers = [
         400
       )
     }
+    // A Google-only User has a null stored password, which can never equal the
+    // validated string body.currentPassword, so this naturally rejects them.
+    // This is defense in depth behind the hidden Profile form rather than a
+    // reachable UI path.
     if (actor.password !== body.currentPassword) {
       return fail("invalid_credentials", "Current password is incorrect.", 401)
     }

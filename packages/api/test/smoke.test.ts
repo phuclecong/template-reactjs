@@ -67,6 +67,73 @@ async function login(
   }
 }
 
+/**
+ * A User provisioned by Google sign-in: they hold a Google subject and have no
+ * password until they complete a Password reset.
+ */
+async function createGoogleOnlyUser(): Promise<void> {
+  await users.create({
+    id: "usr_google_only",
+    name: "Grace Google",
+    email: "google@example.com",
+    roleId: "rol_member",
+    password: null,
+    googleSub: "google-sub-123",
+    createdAt: "2026-01-01T00:00:00.000Z",
+  })
+}
+
+/**
+ * Builds the `mock.google.<base64url JSON>` ID token the demo button posts.
+ * Claims follow the ID-token shape, including `exp` in seconds since the epoch.
+ */
+function googleIdToken(claims: Record<string, unknown>): string {
+  const encoded = btoa(JSON.stringify(claims))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "")
+  return `mock.google.${encoded}`
+}
+
+/** A complete, currently valid claim set for one fixed Google identity. */
+function validGoogleClaims(
+  overrides: Record<string, unknown> = {}
+): Record<string, unknown> {
+  return {
+    sub: "google-demo-grace",
+    email: "google@example.com",
+    name: "Grace Google",
+    email_verified: true,
+    exp: Math.floor(Date.now() / 1000) + 60 * 60,
+    ...overrides,
+  }
+}
+
+interface GoogleAuthBody {
+  accessToken?: string
+  refreshToken?: string
+  code?: string
+  message?: string
+  user?: {
+    id: string
+    name: string
+    email: string
+    roleId: string
+    hasPassword: boolean
+    role: { id: string; title: string; status: string }
+  }
+}
+
+async function signInWithGoogle(
+  idToken: unknown
+): Promise<{ response: Response; body: GoogleAuthBody }> {
+  const response = await api("/api/auth/google", {
+    method: "POST",
+    body: idToken === undefined ? {} : { idToken },
+  })
+  return { response, body: (await response.json()) as GoogleAuthBody }
+}
+
 beforeAll(() => server.listen({ onUnhandledFrame: "error" }))
 afterEach(() => {
   server.resetHandlers()
@@ -95,6 +162,7 @@ describe("auth", () => {
         id: string
         email: string
         roleId: string
+        hasPassword: boolean
         role: { id: string; title: string; status: string }
       }
     }
@@ -107,6 +175,7 @@ describe("auth", () => {
       status: "active",
     })
     expect(registered.user.email).toBe("new@example.com")
+    expect(registered.user.hasPassword).toBe(true)
 
     const loginRes = await api("/api/auth/login", {
       method: "POST",
@@ -114,9 +183,14 @@ describe("auth", () => {
     })
     expect(loginRes.status).toBe(200)
     const loggedIn = (await loginRes.json()) as {
-      user: { roleId: string; role: { id: string; title: string } }
+      user: {
+        roleId: string
+        hasPassword: boolean
+        role: { id: string; title: string }
+      }
     }
     expect(loggedIn.user.roleId).toBe("rol_member")
+    expect(loggedIn.user.hasPassword).toBe(true)
     expect(loggedIn.user.role).toMatchObject({
       id: "rol_member",
       title: "Member",
@@ -137,6 +211,23 @@ describe("auth", () => {
       body: { email: "member@example.com", password: "wrong" },
     })
     expect(res.status).toBe(401)
+  })
+
+  it("refuses password sign-in for a User with no password", async () => {
+    await createGoogleOnlyUser()
+
+    // A null-password User can never satisfy password sign-in, not even with
+    // an empty string or the literal "null".
+    for (const password of ["", "null", "anything"]) {
+      const res = await api("/api/auth/login", {
+        method: "POST",
+        body: { email: "google@example.com", password },
+      })
+      expect(res.status).toBe(401)
+      await expect(res.json()).resolves.toMatchObject({
+        code: "invalid_credentials",
+      })
+    }
   })
 
   it("refreshes an access token", async () => {
@@ -170,6 +261,300 @@ describe("auth", () => {
   })
 })
 
+describe("google auth", () => {
+  async function listUsersCount(): Promise<number> {
+    const { accessToken } = await login("admin@example.com", "adminpass")
+    const res = await api("/api/users", { token: accessToken })
+    expect(res.status).toBe(200)
+    return ((await res.json()) as Array<unknown>).length
+  }
+
+  it("provisions a Member from a valid mock ID token and authorizes the API", async () => {
+    const { response, body } = await signInWithGoogle(
+      googleIdToken(validGoogleClaims())
+    )
+
+    expect(response.status).toBe(200)
+    expect(body.accessToken).toBeTruthy()
+    expect(body.refreshToken).toBeTruthy()
+    expect(body.user).toMatchObject({
+      name: "Grace Google",
+      email: "google@example.com",
+      roleId: "rol_member",
+      hasPassword: false,
+      role: { id: "rol_member", title: "Member", status: "active" },
+    })
+    // The Google subject is stored, never published.
+    expect(body.user).not.toHaveProperty("googleSub")
+    expect(body).not.toHaveProperty("googleSub")
+
+    const me = await api("/api/users/me", { token: body.accessToken })
+    expect(me.status).toBe(200)
+    const profile = (await me.json()) as Record<string, unknown>
+    expect(profile).toMatchObject({
+      id: body.user?.id,
+      email: "google@example.com",
+      name: "Grace Google",
+      hasPassword: false,
+    })
+    expect(profile).not.toHaveProperty("googleSub")
+  })
+
+  it("matches a returning identity by Google subject without creating a duplicate", async () => {
+    const first = await signInWithGoogle(googleIdToken(validGoogleClaims()))
+    const second = await signInWithGoogle(googleIdToken(validGoogleClaims()))
+
+    expect(first.response.status).toBe(200)
+    expect(second.response.status).toBe(200)
+    expect(second.body.user?.id).toBe(first.body.user?.id)
+    expect(await listUsersCount()).toBe(3)
+  })
+
+  it("accepts a real three-segment GIS-style JWT by decoding its payload", async () => {
+    const payload = googleIdToken(validGoogleClaims()).slice(
+      "mock.google.".length
+    )
+    const { response, body } = await signInWithGoogle(
+      `header.${payload}.signature`
+    )
+
+    expect(response.status).toBe(200)
+    expect(body.user?.email).toBe("google@example.com")
+  })
+
+  it("refuses a password-owned email with 409 and never auto-links", async () => {
+    const registered = await api("/api/auth/register", {
+      method: "POST",
+      body: {
+        name: "Password Owner",
+        email: "owner@example.com",
+        password: "secret",
+      },
+    })
+    expect(registered.status).toBe(201)
+    expect(await listUsersCount()).toBe(3)
+
+    const { response, body } = await signInWithGoogle(
+      googleIdToken(
+        validGoogleClaims({
+          sub: "different-google-sub",
+          email: "owner@example.com",
+        })
+      )
+    )
+
+    expect(response.status).toBe(409)
+    expect(body).toMatchObject({ code: "email_taken" })
+    expect(body.message).toMatch(/password/i)
+    expect(body.accessToken).toBeUndefined()
+    expect(body.refreshToken).toBeUndefined()
+
+    // No User was created or linked: the password still signs in, and a repeat
+    // Google attempt for the same subject still collides.
+    const passwordLogin = await api("/api/auth/login", {
+      method: "POST",
+      body: { email: "owner@example.com", password: "secret" },
+    })
+    expect(passwordLogin.status).toBe(200)
+    expect(await listUsersCount()).toBe(3)
+    const again = await signInWithGoogle(
+      googleIdToken(
+        validGoogleClaims({
+          sub: "different-google-sub",
+          email: "owner@example.com",
+        })
+      )
+    )
+    expect(again.response.status).toBe(409)
+  })
+
+  it("rejects a missing or non-string idToken with 400 invalid_request", async () => {
+    for (const idToken of [undefined, null, 42, {}]) {
+      const { response, body } = await signInWithGoogle(idToken)
+      expect(response.status).toBe(400)
+      expect(body).toMatchObject({ code: "invalid_request" })
+      expect(body.accessToken).toBeUndefined()
+    }
+    expect(await listUsersCount()).toBe(2)
+  })
+
+  it("rejects undecodable and claimless tokens with 401 invalid_google_token", async () => {
+    const invalidTokens: unknown[] = [
+      "not-a-token",
+      "mock.google.not-base64-json",
+      "header.not-base64.signature",
+      googleIdToken(validGoogleClaims({ sub: "" })),
+      googleIdToken(validGoogleClaims({ email: "" })),
+      googleIdToken(validGoogleClaims({ name: "" })),
+      googleIdToken(
+        validGoogleClaims({
+          sub: undefined,
+          email: undefined,
+          name: undefined,
+        })
+      ),
+    ]
+
+    for (const idToken of invalidTokens) {
+      const { response, body } = await signInWithGoogle(idToken)
+      expect(response.status).toBe(401)
+      expect(body).toMatchObject({ code: "invalid_google_token" })
+      expect(body.accessToken).toBeUndefined()
+      expect(body.user).toBeUndefined()
+    }
+    expect(await listUsersCount()).toBe(2)
+  })
+
+  it("rejects an expired token with 401 invalid_google_token", async () => {
+    const { response, body } = await signInWithGoogle(
+      googleIdToken(
+        validGoogleClaims({
+          exp: Math.floor(Date.now() / 1000) - 60,
+        })
+      )
+    )
+
+    expect(response.status).toBe(401)
+    expect(body).toMatchObject({ code: "invalid_google_token" })
+    expect(await listUsersCount()).toBe(2)
+  })
+
+  it("rejects an unverified email with 401 invalid_google_token", async () => {
+    for (const emailVerified of [false, "true", 1, undefined]) {
+      const { response, body } = await signInWithGoogle(
+        googleIdToken(validGoogleClaims({ email_verified: emailVerified }))
+      )
+      expect(response.status).toBe(401)
+      expect(body).toMatchObject({ code: "invalid_google_token" })
+    }
+    expect(await listUsersCount()).toBe(2)
+  })
+
+  it("preserves an edited name across a later Google sign-in", async () => {
+    const first = await signInWithGoogle(googleIdToken(validGoogleClaims()))
+    const id = first.body.user?.id
+    expect(typeof id).toBe("string")
+
+    const edited = await api("/api/users/me", {
+      method: "PATCH",
+      token: first.body.accessToken,
+      body: { name: "Grace Renamed" },
+    })
+    expect(edited.status).toBe(200)
+
+    const again = await signInWithGoogle(googleIdToken(validGoogleClaims()))
+    expect(again.body.user?.id).toBe(id)
+    expect(again.body.user?.name).toBe("Grace Renamed")
+  })
+
+  it("keeps an Administrator role change across the next Google sign-in", async () => {
+    const first = await signInWithGoogle(googleIdToken(validGoogleClaims()))
+    const id = first.body.user?.id
+    const { accessToken: adminToken } = await login(
+      "admin@example.com",
+      "adminpass"
+    )
+
+    const changed = await api(`/api/users/${id}/role`, {
+      method: "PATCH",
+      token: adminToken,
+      body: { roleId: "rol_admin" },
+    })
+    expect(changed.status).toBe(200)
+
+    const again = await signInWithGoogle(googleIdToken(validGoogleClaims()))
+    expect(again.body.user?.id).toBe(id)
+    expect(again.body.user?.roleId).toBe("rol_admin")
+    expect(again.body.user?.role).toMatchObject({
+      id: "rol_admin",
+      title: "Administrator",
+    })
+  })
+
+  it("provisions a fresh User after a Google-created User is deleted", async () => {
+    const first = await signInWithGoogle(googleIdToken(validGoogleClaims()))
+    const id = first.body.user?.id
+    expect(typeof id).toBe("string")
+
+    const { accessToken: adminToken } = await login(
+      "admin@example.com",
+      "adminpass"
+    )
+    const deleted = await api(`/api/users/${id}`, {
+      method: "DELETE",
+      token: adminToken,
+    })
+    expect(deleted.status).toBe(204)
+
+    // The old session no longer resolves the User.
+    expect(
+      (await api("/api/users/me", { token: first.body.accessToken })).status
+    ).toBe(401)
+
+    const again = await signInWithGoogle(googleIdToken(validGoogleClaims()))
+    expect(again.response.status).toBe(200)
+    expect(again.body.user?.id).not.toBe(id)
+    expect(again.body.user?.id).toMatch(/^usr_/)
+    expect(await listUsersCount()).toBe(3)
+  })
+
+  it("adopts a password through reset, revoking Google sessions, and keeps Google sign-in", async () => {
+    // Provision the Google-only User and keep the session it was issued.
+    const first = await signInWithGoogle(googleIdToken(validGoogleClaims()))
+    expect(first.response.status).toBe(200)
+    const id = first.body.user?.id
+    const accessToken = first.body.accessToken as string
+    const refreshToken = first.body.refreshToken as string
+    expect(typeof id).toBe("string")
+    expect((await api("/api/users/me", { token: accessToken })).status).toBe(
+      200
+    )
+
+    // Request a reset and take the delivered token, as the email inbox would.
+    const requested = await api("/api/auth/forgot-password", {
+      method: "POST",
+      body: { email: "google@example.com" },
+    })
+    expect(requested.status).toBe(202)
+    const token = latestPendingResetToken("google@example.com")
+    expect(token).toBeTruthy()
+    const completed = await api("/api/auth/reset-password", {
+      method: "POST",
+      body: { token, newPassword: "first-pass" },
+    })
+    expect(completed.status).toBe(204)
+
+    // The reset bumped the password version, so the tokens issued by Google
+    // before it no longer resolve.
+    expect((await api("/api/users/me", { token: accessToken })).status).toBe(
+      401
+    )
+    const refreshed = await api("/api/auth/refresh", {
+      method: "POST",
+      body: { refreshToken },
+    })
+    expect(refreshed.status).toBe(401)
+
+    // The new password signs in to the same User and reports hasPassword.
+    const passwordLogin = await api("/api/auth/login", {
+      method: "POST",
+      body: { email: "google@example.com", password: "first-pass" },
+    })
+    expect(passwordLogin.status).toBe(200)
+    const passwordBody = (await passwordLogin.json()) as {
+      user: { id: string; hasPassword: boolean }
+    }
+    expect(passwordBody.user.id).toBe(id)
+    expect(passwordBody.user.hasPassword).toBe(true)
+
+    // Google still matches the same User by subject after the reset.
+    const again = await signInWithGoogle(googleIdToken(validGoogleClaims()))
+    expect(again.response.status).toBe(200)
+    expect(again.body.user?.id).toBe(id)
+    expect(again.body.user?.hasPassword).toBe(true)
+  })
+})
+
 describe("password reset", () => {
   const THIRTY_MINUTES_MS = 30 * 60 * 1000
 
@@ -180,10 +565,7 @@ describe("password reset", () => {
     })
   }
 
-  async function reset(
-    token: string,
-    newPassword: string
-  ): Promise<Response> {
+  async function reset(token: string, newPassword: string): Promise<Response> {
     return api("/api/auth/reset-password", {
       method: "POST",
       body: { token, newPassword },
@@ -230,12 +612,17 @@ describe("password reset", () => {
   it("rejects a malformed address with 400 validation_error", async () => {
     const res = await requestReset("not-an-email")
     expect(res.status).toBe(400)
-    await expect(res.json()).resolves.toMatchObject({ code: "validation_error" })
+    await expect(res.json()).resolves.toMatchObject({
+      code: "validation_error",
+    })
   })
 
   it("sets the new password with a valid token; the new password signs in and the old one is rejected", async () => {
     await requestReset("member@example.com")
-    const res = await reset(deliveredToken("member@example.com"), "brand-new-pass")
+    const res = await reset(
+      deliveredToken("member@example.com"),
+      "brand-new-pass"
+    )
     expect(res.status).toBe(204)
     expect(await res.text()).toBe("")
 
@@ -250,6 +637,22 @@ describe("password reset", () => {
       body: { email: "member@example.com", password: "memberpass" },
     })
     expect(oldLogin.status).toBe(401)
+  })
+
+  it("sets a first password for a Google-only User", async () => {
+    await createGoogleOnlyUser()
+
+    await requestReset("google@example.com")
+    const res = await reset(deliveredToken("google@example.com"), "first-pass")
+    expect(res.status).toBe(204)
+
+    const newLogin = await api("/api/auth/login", {
+      method: "POST",
+      body: { email: "google@example.com", password: "first-pass" },
+    })
+    expect(newLogin.status).toBe(200)
+    const body = (await newLogin.json()) as { user: { hasPassword: boolean } }
+    expect(body.user.hasPassword).toBe(true)
   })
 
   it("records the User as its own last updater", async () => {
@@ -438,6 +841,7 @@ describe("users", () => {
       id: string
       email: string
       roleId: string
+      hasPassword: boolean
       role: { id: string; title: string; status: string }
       password?: unknown
     }>
@@ -454,6 +858,7 @@ describe("users", () => {
     })
     for (const user of list) {
       expect(user).not.toHaveProperty("password")
+      expect(user.hasPassword).toBe(true)
       expect(typeof user.roleId).toBe("string")
       expect(typeof user.role.id).toBe("string")
       expect(typeof user.role.title).toBe("string")
@@ -2372,6 +2777,35 @@ describe("password", () => {
     })
     expect(res.status).toBe(401)
   })
+
+  it("refuses the current-password check for a User with no password", async () => {
+    await createGoogleOnlyUser()
+    const accessToken = signToken({
+      sub: "usr_google_only",
+      roleId: "rol_member",
+      type: "access",
+    })
+
+    const res = await api("/api/password", {
+      method: "PUT",
+      token: accessToken,
+      body: { currentPassword: "", newPassword: "newpass" },
+    })
+    expect(res.status).toBe(401)
+    await expect(res.json()).resolves.toMatchObject({
+      code: "invalid_credentials",
+    })
+
+    // The rejected change wrote no credential: neither the attempted new
+    // password nor an empty password signs in.
+    for (const password of ["", "newpass"]) {
+      const loginRes = await api("/api/auth/login", {
+        method: "POST",
+        body: { email: "google@example.com", password },
+      })
+      expect(loginRes.status).toBe(401)
+    }
+  })
 })
 
 describe("dashboard summary", () => {
@@ -2867,6 +3301,7 @@ describe("current user profile", () => {
       role: { id: "rol_member", title: "Member", status: "active" },
     })
     expect(profile).not.toHaveProperty("password")
+    expect(profile.hasPassword).toBe(true)
     expect(JSON.stringify(profile)).not.toContain("memberpass")
 
     // The response satisfies the contract's required audit fields.

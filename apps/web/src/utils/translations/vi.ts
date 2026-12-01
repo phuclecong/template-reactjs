@@ -48,6 +48,16 @@ export const vi: Translation = {
       "Mật khẩu của bạn đã được đặt lại. Hãy đăng nhập bằng mật khẩu mới.",
     failed: "Đăng nhập thất bại.",
   },
+  google: {
+    continue: "Tiếp tục với Google",
+    continueDemo: "Tiếp tục với Google (bản demo)",
+    failed: "Đăng nhập bằng Google thất bại. Vui lòng thử lại.",
+    loadFailed:
+      "Không thể tải đăng nhập bằng Google. Bạn vẫn có thể đăng nhập bằng mật khẩu.",
+    emailTaken:
+      "Email này đã có tài khoản. Hãy đăng nhập bằng mật khẩu thay thế.",
+    or: "hoặc",
+  },
   forgotPassword: {
     title: "Quên mật khẩu?",
     description:
@@ -453,6 +463,10 @@ export const vi: Translation = {
     saveSuccess: "Đã cập nhật hồ sơ",
     saveFailed: "Không thể cập nhật hồ sơ",
     nameMax: "Tên tối đa 100 ký tự.",
+    googleOnly: {
+      title: "Bạn đăng nhập bằng Google",
+      body: "Tài khoản này không có mật khẩu. Hãy dùng Quên mật khẩu để đặt mật khẩu; sau đó bạn có thể đăng nhập bằng Google hoặc bằng mật khẩu.",
+    },
     password: {
       title: "Đổi mật khẩu",
       current: "Mật khẩu hiện tại",

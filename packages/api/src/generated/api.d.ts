@@ -44,6 +44,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/google": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign in with a Google ID token
+         * @description Exchanges a Google ID token for an Access token and starts a session, available to both first-time and returning identities. The first sign-in provisions a Member with no password; a returning identity is matched by its Google subject and keeps its Profile and Role. A verified Google email that belongs to an existing password User is refused rather than linked automatically. Responds 200 for both a newly provisioned and a returning User; there is no 201 distinction. The stable error codes are invalid_google_token for a token that cannot be verified and email_taken for a password-owned email. The mock accepts a decoded token without signature verification; a real backend must verify the signature, aud, iss, exp, and email_verified.
+         */
+        post: operations["googleLogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/refresh": {
         parameters: {
             query?: never;
@@ -598,7 +618,7 @@ export interface components {
              */
             detail: string;
             /**
-             * @description Stable machine-readable code. One of validation_error, invalid_token, unauthorized, forbidden, not_found, conflict, too_many_requests, internal_error.
+             * @description Stable machine-readable code. One of validation_error, invalid_request, invalid_token, invalid_google_token, email_taken, invalid_credentials, unauthorized, forbidden, not_found, conflict, too_many_requests, internal_error. Google sign-in distinguishes invalid_google_token (401) from email_taken (409, a password-owned email that is never auto-linked).
              * @example not_found
              */
             code?: string;
@@ -617,6 +637,8 @@ export interface components {
             /** @description The identity of the Role the User holds. */
             roleId: string;
             role: components["schemas"]["RoleSummary"];
+            /** @description Whether the User has a password. Server-derived and never writable; false for a User who signs in only with Google. */
+            hasPassword: boolean;
             /**
              * Format: date-time
              * @description When the User was created; server-managed.
@@ -644,6 +666,10 @@ export interface components {
             email: string;
             /** Format: password */
             password: string;
+        };
+        GoogleLoginRequest: {
+            /** @description A Google Identity Services ID token. A real backend must verify its signature, aud, iss, exp, and email_verified; the mock decodes the claims without verifying them. */
+            idToken: string;
         };
         ForgotPasswordRequest: {
             /** Format: email */
@@ -940,6 +966,34 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    googleLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoogleLoginRequest"];
+            };
+        };
+        responses: {
+            /** @description Authenticated, whether the User is new or returning. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["Conflict"];
             429: components["responses"]["TooManyRequests"];
         };
     };

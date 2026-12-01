@@ -41,3 +41,48 @@ test("register → login → logout", async ({ page }) => {
   await page.goto("/login")
   await expect(page).toHaveURL(/\/dashboard$/)
 })
+
+test("demo Google sign-in lands on the dashboard, survives a reload, and logs out", async ({
+  page,
+}) => {
+  await page.goto("/login")
+  const googleButton = page.getByRole("button", {
+    name: "Continue with Google (demo)",
+  })
+  await expect(googleButton).toBeVisible()
+
+  // The form hard-navigates after Refine's client-side redirect, so wait for
+  // that document before touching the page.
+  const dashboardLoaded = waitForDocumentLoad(page, /^\/dashboard$/)
+  await googleButton.click()
+  await dashboardLoaded
+  await expect(page).toHaveURL(/\/dashboard$/)
+  await expect(page.getByText("Grace Google").first()).toBeVisible()
+
+  // The Google session behaves exactly like a password session.
+  await page.reload()
+  await expect(page).toHaveURL(/\/dashboard$/)
+  await expect(page.getByText("Grace Google").first()).toBeVisible()
+
+  await page.locator('[data-sidebar="footer"]').getByRole("button").click()
+  const loggedOut = waitForDocumentLoad(page, /^\/login$/)
+  await page.getByRole("menuitem", { name: "Sign out" }).click()
+  await loggedOut
+  await expect(page).toHaveURL(/\/login$/)
+})
+
+test("the register page offers the demo Google button and reaches the dashboard", async ({
+  page,
+}) => {
+  await page.goto("/register")
+  const googleButton = page.getByRole("button", {
+    name: "Continue with Google (demo)",
+  })
+  await expect(googleButton).toBeVisible()
+
+  const dashboardLoaded = waitForDocumentLoad(page, /^\/dashboard$/)
+  await googleButton.click()
+  await dashboardLoaded
+  await expect(page).toHaveURL(/\/dashboard$/)
+  await expect(page.getByText("Grace Google").first()).toBeVisible()
+})

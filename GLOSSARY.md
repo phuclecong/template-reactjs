@@ -70,6 +70,34 @@ _Avoid_: Batch pipeline, bulk flow
 
 ### Authentication
 
+**Google sign-in**:
+A Federated login where Google is the Identity provider vouching for the User's identity. It authenticates a User but grants no access by itself.
+_Avoid_: SSO, social login, Google OAuth
+
+**Federated login**:
+Authentication where an external Identity provider vouches for a User's identity, instead of a password held by the application.
+_Avoid_: SSO, social auth
+
+**Identity provider**:
+An external service that authenticates a person and asserts their identity to the application; Google is the only one this template supports.
+_Avoid_: IdP, auth provider
+
+**ID token**:
+A short-lived, Google-signed credential asserting who is signing in. It is exchanged for an Access token and never authorises API calls itself.
+_Avoid_: Google token, JWT, access token
+
+**Google subject**:
+Google's stable identifier for a Google account. A Google sign-in is matched to a User on this value, never on email alone.
+_Avoid_: Google id, external id
+
+**Access token**:
+The application's own bearer credential that authorises API calls, issued after a password or Google sign-in. It is distinct from an ID token.
+_Avoid_: Session token, JWT
+
+**Google-only User**:
+A User who signs in through Google sign-in and holds no password. They may set one later through Password reset.
+_Avoid_: SSO user, federated user, passwordless account
+
 **Password change**:
 An authenticated User setting a new password by supplying the current one.
 _Avoid_: Password update, credential rotation

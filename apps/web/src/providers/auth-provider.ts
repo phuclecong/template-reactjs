@@ -1,10 +1,12 @@
 import type { AuthActionResponse, AuthProvider } from "@refinedev/core"
 import {
   forgotPassword as forgotPasswordRequest,
+  googleLogin as googleLoginRequest,
   login,
   register,
   resetPassword as resetPasswordRequest,
 } from "@/utils/auth-client"
+import i18n from "@/utils/i18n"
 import type { components } from "@workspace/api/contract"
 import type { PublicUser, RoleSummary } from "@workspace/api/service"
 
@@ -156,22 +158,57 @@ function toAuthResult(
   return { success: true, redirectTo: "/dashboard" }
 }
 
-/** Turns a failed password-reset response into an action error. */
-function toActionError(
+/**
+ * Builds a failed action error, preserving the API's stable `code` so callers
+ * can tell e.g. an invalid/expired reset link from a rejected password, or an
+ * email collision from an invalid Google token.
+ */
+function toErrorWithCode(
   result: { body: unknown },
-  fallback: string
+  message: string
 ): AuthActionResponse {
-  const body = result.body as { code?: unknown; message?: unknown } | null
-  const message = typeof body?.message === "string" ? body.message : fallback
-  // Keep the API's stable `code` on the error so the reset page can tell an
-  // invalid/expired link apart from a rejected password or a transport failure.
+  const body = result.body as { code?: unknown } | null
   const error = new Error(message) as Error & { code?: string }
   if (typeof body?.code === "string") error.code = body.code
   return { success: false, error }
 }
 
+/**
+ * Turns a failed Google sign-in into a translated action error. The API's
+ * stable `code` is preserved so the caller can distinguish an email collision
+ * from an invalid token, while the user-visible message stays translated.
+ */
+function toGoogleError(result: { body: unknown }): AuthActionResponse {
+  const body = result.body as { code?: unknown } | null
+  const code = typeof body?.code === "string" ? body.code : undefined
+  const message =
+    code === "email_taken"
+      ? i18n.t("google.emailTaken")
+      : i18n.t("google.failed")
+  return toErrorWithCode(result, message)
+}
+
+/** Turns a failed password-reset response into an action error. */
+function toActionError(
+  result: { body: unknown },
+  fallback: string
+): AuthActionResponse {
+  const body = result.body as { message?: unknown } | null
+  const message = typeof body?.message === "string" ? body.message : fallback
+  return toErrorWithCode(result, message)
+}
+
 export const authProvider: AuthProvider = {
-  async login(params: { email?: string; password?: string }) {
+  async login(params: { email?: string; password?: string; idToken?: string }) {
+    if (params.idToken) {
+      const googleResult = await googleLoginRequest(params.idToken)
+      if (googleResult.status >= 400 || !isAuthResponse(googleResult.body)) {
+        return toGoogleError(googleResult)
+      }
+      // Google sessions persist through the same success path as password
+      // sessions, so the shell, reload, and logout behave identically.
+      return toAuthResult(googleResult, i18n.t("google.failed"))
+    }
     const result = await login(params.email ?? "", params.password ?? "")
     return toAuthResult(result, "Invalid email or password.")
   },

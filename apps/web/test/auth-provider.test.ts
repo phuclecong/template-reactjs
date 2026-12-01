@@ -2,15 +2,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { PublicUser } from "@workspace/api/service"
 
-const { login, register, forgotPassword, resetPassword } = vi.hoisted(() => ({
-  login: vi.fn(),
-  register: vi.fn(),
-  forgotPassword: vi.fn(),
-  resetPassword: vi.fn(),
-}))
+const { login, googleLogin, register, forgotPassword, resetPassword } =
+  vi.hoisted(() => ({
+    login: vi.fn(),
+    googleLogin: vi.fn(),
+    register: vi.fn(),
+    forgotPassword: vi.fn(),
+    resetPassword: vi.fn(),
+  }))
 
 vi.mock("@/utils/auth-client", () => ({
   login,
+  googleLogin,
   register,
   forgotPassword,
   resetPassword,
@@ -40,6 +43,7 @@ function profileUser(overrides: Partial<PublicUser> = {}): PublicUser {
     email: "admin@example.com",
     roleId: "rol_admin",
     role: { id: "rol_admin", title: "Administrator", status: "active" },
+    hasPassword: true,
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",
     createdBy: null,
@@ -97,6 +101,81 @@ describe("authProvider", () => {
     expect(result.success).toBe(false)
     expect(result.error).toBeInstanceOf(Error)
     expect(getAuthToken()).toBeNull()
+  })
+
+  it("login with an idToken calls the Google transport and stores the session", async () => {
+    googleLogin.mockResolvedValue({
+      status: 200,
+      body: authBody({
+        user: {
+          id: "usr_google",
+          name: "Grace Google",
+          email: "google@example.com",
+          roleId: "rol_member",
+          role: { id: "rol_member", title: "Member", status: "active" },
+          hasPassword: false,
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+          createdBy: null,
+          updatedBy: null,
+        },
+      }),
+    })
+
+    const result = await authProvider.login({ idToken: "mock.google.token" })
+
+    expect(googleLogin).toHaveBeenCalledWith("mock.google.token")
+    expect(login).not.toHaveBeenCalled()
+    expect(result.success).toBe(true)
+    expect(result.redirectTo).toBe("/dashboard")
+    expect(getAuthToken()).toBe("mock.access")
+    expect(getAuthUser()?.email).toBe("google@example.com")
+    expect(getAuthUser()?.roleId).toBe("rol_member")
+  })
+
+  it("login with an idToken maps email_taken to a translated password message", async () => {
+    googleLogin.mockResolvedValue({
+      status: 409,
+      body: {
+        code: "email_taken",
+        message: "An account with this email already exists.",
+      },
+    })
+
+    const result = await authProvider.login({ idToken: "mock.google.token" })
+
+    expect(result.success).toBe(false)
+    expect(result.error).toBeInstanceOf(Error)
+    expect(result.error?.message).toBe(
+      "This email already has an account. Sign in with your password instead."
+    )
+    expect((result.error as Error & { code?: string })?.code).toBe(
+      "email_taken"
+    )
+    expect(getAuthToken()).toBeNull()
+    expect(getAuthUser()).toBeNull()
+  })
+
+  it("login with an idToken maps invalid_google_token to a generic failure", async () => {
+    googleLogin.mockResolvedValue({
+      status: 401,
+      body: {
+        code: "invalid_google_token",
+        message: "The Google ID token is invalid or has expired.",
+      },
+    })
+
+    const result = await authProvider.login({ idToken: "bad.token" })
+
+    expect(result.success).toBe(false)
+    expect(result.error?.message).toBe(
+      "Google sign-in failed. Please try again."
+    )
+    expect((result.error as Error & { code?: string })?.code).toBe(
+      "invalid_google_token"
+    )
+    expect(getAuthToken()).toBeNull()
+    expect(getAuthUser()).toBeNull()
   })
 
   it("logout clears the in-memory session and redirects to login", async () => {

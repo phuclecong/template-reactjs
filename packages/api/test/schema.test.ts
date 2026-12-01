@@ -4,6 +4,7 @@ import {
   dueDateWriteSchema,
   roleRecordSchema,
   taskRecordSchema,
+  userRecordSchema,
 } from "../src/collections"
 
 function record(dueDate: string | null | undefined) {
@@ -35,6 +36,45 @@ describe("taskRecordSchema dueDate", () => {
 
   it("rejects an arbitrary string", () => {
     expect(taskRecordSchema.safeParse(record("not-a-date")).success).toBe(false)
+  })
+})
+
+describe("userRecordSchema", () => {
+  function user(overrides: Record<string, unknown> = {}) {
+    return {
+      id: "usr_google",
+      name: "Grace Google",
+      email: "google@example.com",
+      roleId: "rol_member",
+      password: "secret",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      ...overrides,
+    }
+  }
+
+  it("accepts a legacy record with a password", () => {
+    expect(userRecordSchema.safeParse(user()).success).toBe(true)
+  })
+
+  it("accepts a null password for a Google-only User", () => {
+    expect(userRecordSchema.safeParse(user({ password: null })).success).toBe(
+      true
+    )
+  })
+
+  it("accepts and keeps an optional Google subject", () => {
+    const parsed = userRecordSchema.safeParse(
+      user({ password: null, googleSub: "google-sub-123" })
+    )
+    expect(parsed.success).toBe(true)
+    if (!parsed.success) return
+    expect(parsed.data.googleSub).toBe("google-sub-123")
+
+    // Null and omitted are also valid for a password User / legacy record.
+    expect(userRecordSchema.safeParse(user({ googleSub: null })).success).toBe(
+      true
+    )
+    expect(userRecordSchema.safeParse(user()).success).toBe(true)
   })
 })
 

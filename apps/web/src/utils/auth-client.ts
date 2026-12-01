@@ -31,6 +31,10 @@ export async function login(
   return post("/auth/login", { email, password })
 }
 
+export async function googleLogin(idToken: string): Promise<ServiceResult> {
+  return post("/auth/google", { idToken })
+}
+
 export async function register(
   name: string,
   email: string,
