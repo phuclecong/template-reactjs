@@ -4664,3 +4664,276 @@ describe("tasks page access enforcement", () => {
     ).toBe(201)
   })
 })
+
+describe("users and roles page access enforcement", () => {
+  async function setPageAccess(
+    adminToken: string,
+    pageId: string,
+    body: unknown
+  ) {
+    const res = await api(`/api/pages/${pageId}`, {
+      method: "PUT",
+      token: adminToken,
+      body,
+    })
+    expect(res.status).toBe(200)
+  }
+
+  it("requires Users view or Tasks view for GET /users", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+    const member = await login("member@example.com", "memberpass")
+
+    // Seeded: the member has Users view, and Tasks is public.
+    expect(
+      (await api("/api/users", { token: member.accessToken })).status
+    ).toBe(200)
+
+    // Tasks view alone still allows the User catalogue (auxiliary read).
+    await setPageAccess(admin.accessToken, "users", {
+      accessMode: "private",
+      admins: SEEDED_ADMIN,
+      permissions: [],
+    })
+    expect(
+      (await api("/api/users", { token: member.accessToken })).status
+    ).toBe(200)
+
+    // Neither Users nor Tasks view denies it.
+    await setPageAccess(admin.accessToken, "tasks", {
+      accessMode: "private",
+      admins: SEEDED_ADMIN,
+      permissions: [],
+    })
+    expect(
+      (await api("/api/users", { token: member.accessToken })).status
+    ).toBe(403)
+
+    // An Administrator bypasses; an unauthenticated caller gets 401.
+    expect(
+      (await api("/api/users", { token: admin.accessToken })).status
+    ).toBe(200)
+    expect((await api("/api/users")).status).toBe(401)
+  })
+
+  it("requires Roles view or Users view for GET /roles and Roles view for a single role", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+    const member = await login("member@example.com", "memberpass")
+
+    expect(
+      (await api("/api/roles", { token: member.accessToken })).status
+    ).toBe(200)
+    expect(
+      (await api("/api/roles/rol_admin", { token: member.accessToken })).status
+    ).toBe(200)
+
+    // Users view alone still allows the Role catalogue (auxiliary read)…
+    await setPageAccess(admin.accessToken, "roles", {
+      accessMode: "private",
+      admins: SEEDED_ADMIN,
+      permissions: [],
+    })
+    expect(
+      (await api("/api/roles", { token: member.accessToken })).status
+    ).toBe(200)
+    // …but a single Role still requires Roles view.
+    expect(
+      (await api("/api/roles/rol_admin", { token: member.accessToken })).status
+    ).toBe(403)
+
+    // Neither Users nor Roles view denies the catalogue.
+    await setPageAccess(admin.accessToken, "users", {
+      accessMode: "private",
+      admins: SEEDED_ADMIN,
+      permissions: [],
+    })
+    expect(
+      (await api("/api/roles", { token: member.accessToken })).status
+    ).toBe(403)
+
+    expect(
+      (await api("/api/roles", { token: admin.accessToken })).status
+    ).toBe(200)
+    expect((await api("/api/roles")).status).toBe(401)
+  })
+
+  it("lets a Roles-edit holder write Roles but keeps the System Role lifecycle", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+    await setPageAccess(admin.accessToken, "roles", {
+      accessMode: "private",
+      admins: SEEDED_ADMIN,
+      permissions: [{ type: "role", id: "rol_member", level: "edit" }],
+    })
+    const member = await login("member@example.com", "memberpass")
+
+    // Create and update follow Roles edit.
+    const create = await api("/api/roles", {
+      method: "POST",
+      token: member.accessToken,
+      body: { title: "Editor Made" },
+    })
+    expect(create.status).toBe(201)
+    const created = (await create.json()) as { id: string }
+    expect(
+      (
+        await api(`/api/roles/${created.id}`, {
+          method: "PATCH",
+          token: member.accessToken,
+          body: { description: "changed" },
+        })
+      ).status
+    ).toBe(200)
+
+    // The System Role lifecycle is unchanged for a non-Administrator editor.
+    expect(
+      (
+        await api("/api/roles/rol_admin", {
+          method: "DELETE",
+          token: member.accessToken,
+        })
+      ).status
+    ).toBe(409)
+    expect(
+      (
+        await api("/api/roles/rol_member", {
+          method: "PATCH",
+          token: member.accessToken,
+          body: { status: "inactive" },
+        })
+      ).status
+    ).toBe(409)
+
+    // Bulk delete follows Roles edit and reports per-row reasons.
+    const bulkDelete = await api("/api/roles/bulk-delete", {
+      method: "POST",
+      token: member.accessToken,
+      body: { ids: [created.id] },
+    })
+    expect(bulkDelete.status).toBe(200)
+    expect(
+      ((await bulkDelete.json()) as { deleted: number }).deleted
+    ).toBe(1)
+  })
+
+  it("lets a Users-edit holder replace non-Administrator Role sets and delete non-Administrators", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+    await setPageAccess(admin.accessToken, "users", {
+      accessMode: "private",
+      admins: SEEDED_ADMIN,
+      permissions: [{ type: "role", id: "rol_member", level: "edit" }],
+    })
+    const member = await login("member@example.com", "memberpass")
+
+    const replace = await api("/api/users/usr_bob/roles", {
+      method: "PUT",
+      token: member.accessToken,
+      body: { roleIds: ["rol_member", "rol_developer"] },
+    })
+    expect(replace.status).toBe(200)
+
+    expect(
+      (
+        await api("/api/users/usr_bob", {
+          method: "DELETE",
+          token: member.accessToken,
+        })
+      ).status
+    ).toBe(204)
+  })
+
+  it("enforces the Administrator carve-out on Role sets and deletion", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+    await users.create({
+      id: "usr_admin_plus",
+      name: "Admin Plus",
+      email: "adminplus@example.com",
+      roleIds: ["rol_admin", "rol_member"],
+      password: "adminpluspass",
+      createdAt: "2026-01-01T00:00:00.000Z",
+    })
+    await setPageAccess(admin.accessToken, "users", {
+      accessMode: "private",
+      admins: SEEDED_ADMIN,
+      permissions: [{ type: "role", id: "rol_member", level: "edit" }],
+    })
+    const member = await login("member@example.com", "memberpass")
+
+    // A non-Administrator cannot add the Administrator Role…
+    const addAdmin = await api("/api/users/usr_member/roles", {
+      method: "PUT",
+      token: member.accessToken,
+      body: { roleIds: ["rol_member", "rol_admin"] },
+    })
+    expect(addAdmin.status).toBe(403)
+    expect(((await addAdmin.json()) as { code: string }).code).toBe("forbidden")
+
+    // …or remove it from an admin-holding target…
+    const removeAdmin = await api("/api/users/usr_admin_plus/roles", {
+      method: "PUT",
+      token: member.accessToken,
+      body: { roleIds: ["rol_member"] },
+    })
+    expect(removeAdmin.status).toBe(403)
+
+    // …but may change other Roles when Administrator membership is unchanged.
+    const keepAdmin = await api("/api/users/usr_admin_plus/roles", {
+      method: "PUT",
+      token: member.accessToken,
+      body: { roleIds: ["rol_admin", "rol_developer"] },
+    })
+    expect(keepAdmin.status).toBe(200)
+
+    // A non-Administrator cannot delete a User holding the Administrator Role…
+    expect(
+      (
+        await api("/api/users/usr_admin", {
+          method: "DELETE",
+          token: member.accessToken,
+        })
+      ).status
+    ).toBe(403)
+
+    // …while an Administrator still can.
+    expect(
+      (
+        await api("/api/users/usr_admin_plus", {
+          method: "DELETE",
+          token: admin.accessToken,
+        })
+      ).status
+    ).toBe(204)
+  })
+
+  it("still guards a Users-edit holder against orphaning a Page", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+    await users.create({
+      id: "usr_sole_editor",
+      name: "Sole Editor",
+      email: "sole-editor@example.com",
+      roleIds: ["rol_member"],
+      password: "solepass",
+      createdAt: "2026-01-01T00:00:00.000Z",
+    })
+    const tasksPage = pages.findFirst((query) => query.where({ id: "tasks" }))
+    expect(tasksPage).toBeTruthy()
+    if (!tasksPage) throw new Error("tasks page seed missing")
+    await pages.update(tasksPage, {
+      data(draft) {
+        draft.admins = [{ type: "user", id: "usr_sole_editor" }]
+      },
+      strict: true,
+    })
+    await setPageAccess(admin.accessToken, "users", {
+      accessMode: "private",
+      admins: SEEDED_ADMIN,
+      permissions: [{ type: "role", id: "rol_member", level: "edit" }],
+    })
+    const member = await login("member@example.com", "memberpass")
+
+    const res = await api("/api/users/usr_sole_editor", {
+      method: "DELETE",
+      token: member.accessToken,
+    })
+    expect(res.status).toBe(409)
+    expect(((await res.json()) as { code: string }).code).toBe("last_page_admin")
+  })
+})

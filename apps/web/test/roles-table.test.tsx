@@ -1,15 +1,32 @@
 // @vitest-environment jsdom
 import type { ReactNode } from "react"
 import { render, screen, waitFor, within } from "@testing-library/react"
-import { Refine, type AccessControlProvider, type DataProvider } from "@refinedev/core"
+import {
+  Refine,
+  type AccessControlProvider,
+  type DataProvider,
+} from "@refinedev/core"
 import { I18nextProvider } from "react-i18next"
 import { MemoryRouter, useLocation } from "react-router-dom"
-import { beforeEach, describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import i18n from "@/utils/i18n"
 import { RolesTable } from "@/pages/roles/components/roles-table"
 import type { CurrentUser } from "@/pages/users/utils"
 import { isAdministratorRoles } from "@workspace/api/policy"
+
+// The header's Access settings action reads the Page access query; stub it so
+// the table unit test does not need a real Page access snapshot.
+vi.mock("@/providers/page-access", () => ({
+  usePageAccess: () => ({
+    pages: [],
+    isLoading: false,
+    isAdministrator: false,
+    getAccess: () => null,
+    invalidatePageAccess: vi.fn(),
+    homePath: "/dashboard",
+  }),
+}))
 
 const ROLES = [
   {
@@ -191,12 +208,12 @@ describe("RolesTable access gating", () => {
 
     // Wait for the loaded table before asserting absence so the check is not
     // satisfied by the loading skeleton.
-    expect(await screen.findByRole("cell", { name: "Administrator" })).toBeVisible()
+    expect(
+      await screen.findByRole("cell", { name: "Administrator" })
+    ).toBeVisible()
 
     await waitFor(() =>
-      expect(
-        screen.queryByRole("columnheader", { name: "Actions" })
-      ).toBeNull()
+      expect(screen.queryByRole("columnheader", { name: "Actions" })).toBeNull()
     )
     expect(screen.queryByRole("checkbox")).toBeNull()
   })
@@ -218,7 +235,9 @@ describe("RolesTable URL state", () => {
     })
 
     // The data request is not blocked by access resolution.
-    expect(await screen.findByRole("cell", { name: "Administrator" })).toBeVisible()
+    expect(
+      await screen.findByRole("cell", { name: "Administrator" })
+    ).toBeVisible()
     expect(
       listCalls.find((call) => call.resource === "roles")?.pagination
         ?.currentPage
@@ -256,10 +275,18 @@ describe("RolesTable system roles", () => {
     expect(memberRow).not.toBeNull()
     expect(editorRow).not.toBeNull()
 
-    expect(within(adminRow!).getByRole("button", { name: "Edit" })).toBeVisible()
-    expect(within(memberRow!).getByRole("button", { name: "Edit" })).toBeVisible()
-    expect(within(adminRow!).queryByRole("button", { name: "Delete" })).toBeNull()
-    expect(within(memberRow!).queryByRole("button", { name: "Delete" })).toBeNull()
+    expect(
+      within(adminRow!).getByRole("button", { name: "Edit" })
+    ).toBeVisible()
+    expect(
+      within(memberRow!).getByRole("button", { name: "Edit" })
+    ).toBeVisible()
+    expect(
+      within(adminRow!).queryByRole("button", { name: "Delete" })
+    ).toBeNull()
+    expect(
+      within(memberRow!).queryByRole("button", { name: "Delete" })
+    ).toBeNull()
     expect(
       within(editorRow!).getByRole("button", { name: "Delete" })
     ).toBeVisible()

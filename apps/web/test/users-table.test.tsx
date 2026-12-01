@@ -11,17 +11,32 @@ import {
 import userEvent from "@testing-library/user-event"
 import {
   Refine,
+  type AccessControlProvider,
   type DataProvider,
   type NotificationProvider,
 } from "@refinedev/core"
 import { I18nextProvider } from "react-i18next"
 import { MemoryRouter, useLocation } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { isAdministratorRoles } from "@workspace/api/policy"
 
 import i18n from "@/utils/i18n"
 import { UsersTable } from "@/pages/users/components/users-table"
 import type { CurrentUser } from "@/pages/users/utils"
 import { USER_SKELETON_COLUMN_WIDTHS } from "@/pages/users/utils/column-widths"
+
+// The header's Access settings action reads the Page access query; stub it so
+// the table unit test does not need a real Page access snapshot.
+vi.mock("@/providers/page-access", () => ({
+  usePageAccess: () => ({
+    pages: [],
+    isLoading: false,
+    isAdministrator: false,
+    getAccess: () => null,
+    invalidatePageAccess: vi.fn(),
+    homePath: "/dashboard",
+  }),
+}))
 
 const ROLES = [
   {
@@ -118,6 +133,19 @@ const ADMIN: CurrentUser = {
 const MEMBER: CurrentUser = {
   id: "usr_member",
   roles: [{ id: "rol_member", title: "Member", status: "active" }],
+}
+
+/** Mirrors the app provider's users matrix: an Administrator edits, a member reads. */
+function makeAccessControl(currentUser: CurrentUser): AccessControlProvider {
+  return {
+    can: async ({ resource, action }) => {
+      if (isAdministratorRoles(currentUser.roles.map((role) => role.id))) {
+        return { can: true }
+      }
+      if (resource === "users") return { can: action === "list" }
+      return { can: true }
+    },
+  }
 }
 
 type ListResult = { data: unknown[]; total: number }
@@ -236,6 +264,7 @@ function renderTable({
         <I18nextProvider i18n={i18n}>
           <Refine
             dataProvider={provider}
+            accessControlProvider={makeAccessControl(currentUser)}
             notificationProvider={notificationProvider}
             resources={[{ name: "users" }, { name: "roles" }]}
             options={{
@@ -594,7 +623,9 @@ describe("UsersTable Role editor", () => {
     await screen.findByRole("cell", { name: "Ada Admin" })
 
     const user = userEvent.setup()
-    await user.click(screen.getByRole("button", { name: "Roles for Ada Admin" }))
+    await user.click(
+      screen.getByRole("button", { name: "Roles for Ada Admin" })
+    )
     await user.click(
       await screen.findByRole("checkbox", { name: "Administrator" })
     )
@@ -623,7 +654,9 @@ describe("UsersTable Role editor", () => {
     await screen.findByRole("cell", { name: "Ada Admin" })
 
     const user = userEvent.setup()
-    await user.click(screen.getByRole("button", { name: "Roles for Ada Admin" }))
+    await user.click(
+      screen.getByRole("button", { name: "Roles for Ada Admin" })
+    )
     await user.click(await screen.findByRole("checkbox", { name: "Member" }))
     await user.click(screen.getByRole("checkbox", { name: "Administrator" }))
     await user.click(screen.getByRole("button", { name: "Save" }))

@@ -9,6 +9,7 @@ import {
 } from "react"
 import { useTranslation } from "react-i18next"
 import {
+  useCan,
   useCustomMutation,
   useDelete,
   useInvalidate,
@@ -16,7 +17,7 @@ import {
   type HttpError,
 } from "@refinedev/core"
 import type { ColumnDef } from "@tanstack/react-table"
-import { isAdministratorRoles } from "@workspace/api/policy"
+import { ADMIN_ROLE_ID, isAdministratorRoles } from "@workspace/api/policy"
 import type { RoleRecord, RoleSummary } from "@workspace/api/schemas"
 import {
   TablePageLayout,
@@ -33,6 +34,7 @@ import {
   PopoverTrigger,
 } from "@workspace/ui/components/popover"
 
+import { AccessSettingsAction } from "@/components/access-settings-dialog"
 import { UsersFilterBar } from "@/pages/users/components/users-filter-bar"
 import {
   USER_COLUMN_WIDTHS,
@@ -72,6 +74,22 @@ const EMPTY_ROLE_CATALOGUE: RoleCatalogue = { records: [], byId: new Map() }
 
 const RoleCatalogueContext = createContext<RoleCatalogue>(EMPTY_ROLE_CATALOGUE)
 
+/**
+ * The caller's Users access, supplied through context for the same reason the
+ * Role catalogue is: the `columns` memo must not depend on the asynchronous
+ * `useCan` result, or its identity change re-seeds the table and resets a page
+ * restored from the URL. The cells read this instead.
+ */
+type UsersAccess = {
+  canEdit: boolean
+  isAdmin: boolean
+}
+
+const UsersAccessContext = createContext<UsersAccess>({
+  canEdit: false,
+  isAdmin: false,
+})
+
 /** One Badge per held Role; an inactive Role is still shown but muted. */
 function RoleChips({ roles }: { roles: readonly RoleSummary[] }) {
   return (
@@ -100,7 +118,13 @@ function RoleChips({ roles }: { roles: readonly RoleSummary[] }) {
  * reset from the committed set each time the popover opens; Cancel or Escape
  * closes it without a request.
  */
-function EditableRolesCell({ user }: { user: UserRow }) {
+function EditableRolesCell({
+  user,
+  isAdmin,
+}: {
+  user: UserRow
+  isAdmin: boolean
+}) {
   const { t } = useTranslation()
   const roleCatalogue = useContext(RoleCatalogueContext)
   const invalidate = useInvalidate()
@@ -115,9 +139,12 @@ function EditableRolesCell({ user }: { user: UserRow }) {
   // Active Roles are assignable. A held Role always appears; when the
   // catalogue has not loaded its title/status come from the User's own Role
   // summaries, and an inactive held Role is offered checked and disabled.
+  // A non-Administrator can never offer the Administrator System Role, so it
+  // is omitted from their options (the API enforces the same rule).
   const options = useMemo<RoleSummary[]>(() => {
     const byId = new Map<string, RoleSummary>()
     for (const role of roleCatalogue.records) {
+      if (!isAdmin && role.id === ADMIN_ROLE_ID) continue
       if (role.status === "active") {
         byId.set(role.id, {
           id: role.id,
@@ -127,6 +154,7 @@ function EditableRolesCell({ user }: { user: UserRow }) {
       }
     }
     for (const held of user.roles) {
+      if (!isAdmin && held.id === ADMIN_ROLE_ID) continue
       const catalogueRole = roleCatalogue.byId.get(held.id)
       const merged: RoleSummary = catalogueRole
         ? {
@@ -142,7 +170,7 @@ function EditableRolesCell({ user }: { user: UserRow }) {
     return [...byId.values()].sort(
       (a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id)
     )
-  }, [roleCatalogue, user.roles])
+  }, [roleCatalogue, user.roles, isAdmin])
 
   const handleOpenChange = useCallback(
     (next: boolean) => {
@@ -261,12 +289,47 @@ function EditableRolesCell({ user }: { user: UserRow }) {
 }
 
 /**
- * The Roles column body. A non-Administrator sees read-only chips; an
- * Administrator gets the inline multi-select editor.
+ * The Roles column body. A caller without Users edit sees read-only chips; a
+ * caller with Users edit gets the inline multi-select editor. A non-Administrator
+ * cannot mint or demote an Administrator, so the editor is hidden for a target
+ * that holds the Administrator System Role and that Role is never offered.
  */
-function RolesCell({ user, isAdmin }: { user: UserRow; isAdmin: boolean }) {
-  if (!isAdmin) return <RoleChips roles={user.roles} />
-  return <EditableRolesCell user={user} />
+function RolesCell({ user }: { user: UserRow }) {
+  const { canEdit, isAdmin } = useContext(UsersAccessContext)
+  const targetHoldsAdmin = roleIdsOf(user.roles).includes(ADMIN_ROLE_ID)
+  if (!canEdit || (!isAdmin && targetHoldsAdmin)) {
+    return <RoleChips roles={user.roles} />
+  }
+  return <EditableRolesCell user={user} isAdmin={isAdmin} />
+}
+
+/**
+ * The Delete action for one row. Reads Users access from context so the
+ * `columns` memo stays access-independent; a non-Administrator never gets a
+ * delete control for a User holding the Administrator System Role.
+ */
+function UserDeleteAction({
+  user,
+  label,
+  onDelete,
+}: {
+  user: UserRow
+  label: string
+  onDelete: (user: UserRow) => void
+}) {
+  const { isAdmin } = useContext(UsersAccessContext)
+  const targetHoldsAdmin = roleIdsOf(user.roles).includes(ADMIN_ROLE_ID)
+  if (!isAdmin && targetHoldsAdmin) return null
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="xs"
+      onClick={() => onDelete(user)}
+    >
+      {label}
+    </Button>
+  )
 }
 
 /**
@@ -312,6 +375,11 @@ export function UsersTable({ currentUser }: { currentUser: CurrentUser }) {
   // (a `useCallback`) rather than on the fresh `deleteDialog` object.
   const openDelete = deleteDialog.open
 
+  // Role-set mutation and deletion follow Users edit; the Administrator
+  // carve-out is expressed per row below.
+  const { data: canEditUsers } = useCan({ resource: "users", action: "edit" })
+  const canEdit = canEditUsers?.can === true
+
   const isAdmin = isAdministratorRoles(roleIdsOf(currentUser.roles))
 
   const confirmDelete = useCallback(() => {
@@ -332,7 +400,7 @@ export function UsersTable({ currentUser }: { currentUser: CurrentUser }) {
   }, [deleteDialog.data, deleteDialog.close, deleteMutation, t])
 
   const columns = useMemo<ColumnDef<UserRow>[]>(() => {
-    const cols: ColumnDef<UserRow>[] = [
+    return [
       {
         accessorKey: "name",
         header: t("users.columns.name"),
@@ -348,31 +416,23 @@ export function UsersTable({ currentUser }: { currentUser: CurrentUser }) {
         header: t("users.columns.roles"),
         size: USER_COLUMN_WIDTHS.roles,
         enableSorting: false,
-        cell: ({ row }) => <RolesCell user={row.original} isAdmin={isAdmin} />,
+        cell: ({ row }) => <RolesCell user={row.original} />,
       },
-    ]
-
-    if (isAdmin) {
-      cols.push({
+      {
         id: "actions",
         header: t("users.columns.actions"),
         size: USER_COLUMN_WIDTHS.actions,
         enableSorting: false,
         cell: ({ row }) => (
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            onClick={() => openDelete(row.original)}
-          >
-            {t("users.delete")}
-          </Button>
+          <UserDeleteAction
+            user={row.original}
+            label={t("users.delete")}
+            onDelete={openDelete}
+          />
         ),
-      })
-    }
-
-    return cols
-  }, [t, isAdmin, openDelete])
+      },
+    ]
+  }, [t, openDelete])
 
   const {
     reactTable,
@@ -392,7 +452,17 @@ export function UsersTable({ currentUser }: { currentUser: CurrentUser }) {
     buildUrl: buildUsersSearchParams,
     columns,
     getRowId: getUserRowId,
+    // The actions column is defined above and visibility-gated per access, so
+    // the `columns` identity stays stable as `useCan` resolves.
+    initialState: { columnVisibility: { actions: false } },
   })
+
+  useEffect(() => {
+    reactTable.setColumnVisibility((previous) => ({
+      ...previous,
+      actions: canEdit,
+    }))
+  }, [reactTable, canEdit])
 
   const filterValues = useMemo(() => userFiltersFromCrud(filters), [filters])
   const hasActiveFilters = Boolean(filterValues.q || filterValues.roleId)
@@ -453,60 +523,69 @@ export function UsersTable({ currentUser }: { currentUser: CurrentUser }) {
   }, [cancelPendingSearch, changeFilters])
 
   return (
-    <RoleCatalogueContext.Provider value={roleCatalogue}>
-      <TablePageLayout>
-        <UsersFilterBar
-          searchValue={searchValue}
-          onSearchChange={changeSearch}
-          roleId={filterValues.roleId}
-          roleOptions={roleOptions}
-          onRoleChange={changeRoleFilter}
-          onClear={clearFilters}
-        />
+    <UsersAccessContext.Provider value={{ canEdit, isAdmin }}>
+      <RoleCatalogueContext.Provider value={roleCatalogue}>
+        <TablePageLayout>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h1 className="text-xl font-semibold">{t("users.title")}</h1>
+            <div className="flex items-center gap-2">
+              <AccessSettingsAction pageId="users" />
+            </div>
+          </div>
 
-        <TableShellView
-          table={reactTable}
-          scrollResetKey={stateKey}
-          isLoading={tableQuery.isLoading}
-          isError={tableQuery.isError}
-          isRetrying={tableQuery.isFetching}
-          onRetry={() => {
-            void tableQuery.refetch()
-          }}
-          loadingLabel={t("users.loading")}
-          skeletonColumnWidths={USER_SKELETON_COLUMN_WIDTHS}
-          skeletonRowCount={pageSize}
-          errorTitle={t("users.error")}
-          errorDescription={describeError(tableQuery.error)}
-          retryLabel={t("users.retry")}
-          empty={{
-            title: hasActiveFilters
-              ? t("users.emptyNoMatch")
-              : t("users.empty"),
-          }}
-          pagination={{
-            page,
-            pageSize,
-            pageCount,
-            summary: t("users.total", { total }),
-            onPageChange: goToPage,
-            onPageSizeChange: changePageSize,
-          }}
-        />
+          <UsersFilterBar
+            searchValue={searchValue}
+            onSearchChange={changeSearch}
+            roleId={filterValues.roleId}
+            roleOptions={roleOptions}
+            onRoleChange={changeRoleFilter}
+            onClear={clearFilters}
+          />
 
-        <ConfirmDialog
-          open={deleteDialog.isOpen}
-          onClose={deleteDialog.close}
-          title={t("users.deleteTitle")}
-          description={t("users.deleteBody", {
-            name: deleteDialog.data?.name ?? "",
-          })}
-          confirmLabel={t("common.delete")}
-          cancelLabel={t("common.cancel")}
-          loading={deleteMutation.mutation.isPending}
-          onConfirm={confirmDelete}
-        />
-      </TablePageLayout>
-    </RoleCatalogueContext.Provider>
+          <TableShellView
+            table={reactTable}
+            scrollResetKey={stateKey}
+            isLoading={tableQuery.isLoading}
+            isError={tableQuery.isError}
+            isRetrying={tableQuery.isFetching}
+            onRetry={() => {
+              void tableQuery.refetch()
+            }}
+            loadingLabel={t("users.loading")}
+            skeletonColumnWidths={USER_SKELETON_COLUMN_WIDTHS}
+            skeletonRowCount={pageSize}
+            errorTitle={t("users.error")}
+            errorDescription={describeError(tableQuery.error)}
+            retryLabel={t("users.retry")}
+            empty={{
+              title: hasActiveFilters
+                ? t("users.emptyNoMatch")
+                : t("users.empty"),
+            }}
+            pagination={{
+              page,
+              pageSize,
+              pageCount,
+              summary: t("users.total", { total }),
+              onPageChange: goToPage,
+              onPageSizeChange: changePageSize,
+            }}
+          />
+
+          <ConfirmDialog
+            open={deleteDialog.isOpen}
+            onClose={deleteDialog.close}
+            title={t("users.deleteTitle")}
+            description={t("users.deleteBody", {
+              name: deleteDialog.data?.name ?? "",
+            })}
+            confirmLabel={t("common.delete")}
+            cancelLabel={t("common.cancel")}
+            loading={deleteMutation.mutation.isPending}
+            onConfirm={confirmDelete}
+          />
+        </TablePageLayout>
+      </RoleCatalogueContext.Provider>
+    </UsersAccessContext.Provider>
   )
 }
