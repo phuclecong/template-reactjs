@@ -102,6 +102,12 @@ export interface GoogleSignInOptions {
   clientId: string
   /** Element Google's own button is rendered into. */
   container: HTMLElement
+  /**
+   * The app's resolved colour scheme. GIS only ships light and dark variants,
+   * so this picks the one that sits on the current page background:
+   * `outline` (white) for light, `filled_black` (black) for dark.
+   */
+  theme?: "light" | "dark"
   /** Receives the raw Google ID token for the provider's `login({ idToken })`. */
   onCredential: (idToken: string) => void
 }
@@ -115,6 +121,7 @@ export interface GoogleSignInOptions {
 export async function renderGoogleSignIn({
   clientId,
   container,
+  theme = "light",
   onCredential,
 }: GoogleSignInOptions): Promise<void> {
   await loadGoogleIdentityServices()
@@ -147,7 +154,7 @@ export async function renderGoogleSignIn({
   )
 
   accountsId.renderButton(container, {
-    theme: "outline",
+    theme: theme === "dark" ? "filled_black" : "outline",
     size: "large",
     text: "continue_with",
     shape: "rectangular",

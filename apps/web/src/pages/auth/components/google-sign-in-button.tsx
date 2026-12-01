@@ -1,6 +1,7 @@
 import { useLogin } from "@refinedev/core"
 import { useTranslation } from "react-i18next"
 import { useCallback, useEffect, useRef, useState } from "react"
+import { useTheme } from "next-themes"
 import { Button } from "@workspace/ui/components/button"
 import i18n from "@/utils/i18n"
 
@@ -28,6 +29,10 @@ export function GoogleSignInButton() {
   // Read the compile-time client ID once so the mount effect below does not
   // re-run when the language (and therefore `t`) changes.
   const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID
+  // GIS renders its own button, so it cannot inherit our CSS theme variables;
+  // hand it the resolved scheme and re-render when the user switches themes.
+  const { resolvedTheme } = useTheme()
+  const buttonTheme = resolvedTheme === "dark" ? "dark" : "light"
   // Refine's built-in hook (repo convention); the login provider routes an
   // `idToken` to the Google transport and persists the session identically.
   const { mutate: login } = useLogin<{ idToken: string }>()
@@ -82,6 +87,7 @@ export function GoogleSignInButton() {
         await renderGoogleSignIn({
           clientId,
           container,
+          theme: buttonTheme,
           onCredential: (idToken) => {
             if (!cancelled) completeSignInRef.current(idToken)
           },
@@ -98,7 +104,9 @@ export function GoogleSignInButton() {
       cancelled = true
       container.replaceChildren()
     }
-  }, [clientId])
+    // The cleanup clears the rendered button, so a theme change safely swaps
+    // the light button for the dark one instead of stacking two.
+  }, [clientId, buttonTheme])
 
   if (import.meta.env.VITE_GOOGLE_CLIENT_ID) {
     return (
