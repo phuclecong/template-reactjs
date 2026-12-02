@@ -551,10 +551,24 @@ export const en = {
     manageAccess: "Manage access for {{page}}",
     columns: {
       page: "Page",
+      description: "Description",
+      status: "Status",
+      implementation: "Implementation",
       accessMode: "Access mode",
       admins: "Page admins",
       permissions: "Page permissions",
       actions: "Actions",
+    },
+    status: {
+      draft: "Draft",
+      published: "Published",
+    },
+    implementation: {
+      component: "Component",
+      manifest: "Manifest",
+      available: "Available",
+      missing: "Missing",
+      line: "{{part}}: {{state}}",
     },
   },
   validation: {

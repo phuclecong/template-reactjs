@@ -477,8 +477,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List all Pages with the caller's effective access
-         * @description Returns the five governed Pages in navigation order. Every authenticated caller receives each Page's identity and its own effective access; full access settings are included only for Pages the caller administers (an Administrator, or one of that Page's Page admins), and are null otherwise.
+         * List the Pages visible to the caller
+         * @description Returns every published Page to any authenticated caller, plus the Draft Pages the caller administers (an Administrator administers every Page). Pages are ordered by order, then slug. Every summary carries the caller's effective access; full access settings are included only for Pages the caller administers (an Administrator, or one of that Page's Page admins), and are null otherwise.
          */
         get: operations["listPages"];
         put?: never;

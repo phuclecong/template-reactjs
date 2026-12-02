@@ -15,6 +15,7 @@ import type { ShellUser } from "@/providers/auth-provider"
 type PageSummaryLike = {
   id: string
   title: { en: string; vi?: string }
+  access: { view: boolean; edit: boolean; administer: boolean }
 }
 
 const pageAccess = vi.hoisted(() => ({
@@ -114,7 +115,11 @@ describe("AppShell viewport frame", () => {
 describe("AppShell breadcrumb", () => {
   it("labels a Page crumb with its localized definition title", async () => {
     pageAccess.pages = [
-      { id: "reports", title: { en: "Reports", vi: "Báo cáo" } },
+      {
+        id: "reports",
+        title: { en: "Reports", vi: "Báo cáo" },
+        access: { view: true, edit: true, administer: false },
+      },
     ]
     await i18n.changeLanguage("vi")
 

@@ -552,10 +552,24 @@ export const vi: Translation = {
     manageAccess: "Quản lý quyền truy cập cho {{page}}",
     columns: {
       page: "Trang",
+      description: "Mô tả",
+      status: "Trạng thái",
+      implementation: "Triển khai",
       accessMode: "Chế độ truy cập",
       admins: "Quản trị viên trang",
       permissions: "Quyền trang",
       actions: "Hành động",
+    },
+    status: {
+      draft: "Bản nháp",
+      published: "Đã xuất bản",
+    },
+    implementation: {
+      component: "Thành phần",
+      manifest: "Bản kê khai",
+      available: "Có sẵn",
+      missing: "Thiếu",
+      line: "{{part}}: {{state}}",
     },
   },
   validation: {

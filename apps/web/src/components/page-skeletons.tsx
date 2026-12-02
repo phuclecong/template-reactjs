@@ -273,7 +273,7 @@ export function SettingsPageSkeleton() {
   )
 }
 
-/** Pages administration shape: a heading and five fixed table rows. */
+/** Pages administration shape: a heading and neutral table rows. */
 export function PagesPageSkeleton() {
   const { t } = useTranslation()
 

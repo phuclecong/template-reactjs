@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import i18n from "@/utils/i18n"
-import { DynamicPageRoute } from "@/routes/page-guard"
+import { DynamicPageRoute, PagesAdminRoute } from "@/routes/page-guard"
 
 type Summary = {
   id: string
@@ -16,6 +16,7 @@ type Summary = {
 const access = vi.hoisted(() => ({
   pages: [] as Summary[] | null,
   isLoading: false,
+  isAdministrator: false,
   homePath: null as string | null,
 }))
 
@@ -23,7 +24,7 @@ vi.mock("@/providers/page-access", () => ({
   usePageAccess: () => ({
     pages: access.pages,
     isLoading: access.isLoading,
-    isAdministrator: false,
+    isAdministrator: access.isAdministrator,
     getAccess: (pageId: string) =>
       access.pages?.find((page) => page.id === pageId)?.access ?? null,
     invalidatePageAccess: vi.fn(),
@@ -47,11 +48,16 @@ vi.mock("@/pages/page-components", () => ({
   PAGE_MANIFEST_SLUGS: new Set<string>(),
 }))
 
-function summary(id: string, view: boolean, title?: { en: string; vi?: string }): Summary {
+function summary(
+  id: string,
+  view: boolean,
+  title?: { en: string; vi?: string },
+  administer = false
+): Summary {
   return {
     id,
     title: title ?? { en: id[0]!.toUpperCase() + id.slice(1) },
-    access: { view, edit: view, administer: false },
+    access: { view, edit: view, administer },
   }
 }
 
@@ -74,9 +80,24 @@ function renderPageRoute(path: string) {
   )
 }
 
+function renderPagesRoute() {
+  return render(
+    <MemoryRouter initialEntries={["/pages"]}>
+      <I18nextProvider i18n={i18n}>
+        <Routes>
+          <Route element={<PagesAdminRoute />}>
+            <Route path="/pages" element={<div>Pages table</div>} />
+          </Route>
+        </Routes>
+      </I18nextProvider>
+    </MemoryRouter>
+  )
+}
+
 beforeEach(async () => {
   access.pages = []
   access.isLoading = false
+  access.isAdministrator = false
   access.homePath = null
   pageComponents.present.clear()
   pageComponents.load.mockClear()
@@ -191,5 +212,47 @@ describe("DynamicPageRoute", () => {
       "href",
       "/dashboard"
     )
+  })
+})
+
+describe("PagesAdminRoute", () => {
+  it("paints the Pages skeleton while the access snapshot resolves", () => {
+    access.isLoading = true
+    access.pages = null
+
+    renderPagesRoute()
+
+    expect(screen.getByRole("status")).toHaveTextContent("Loading pages…")
+    expect(screen.queryByText("Pages table")).toBeNull()
+    expect(screen.queryByText("Access denied")).toBeNull()
+  })
+
+  it("renders the route for an Administrator", () => {
+    access.isAdministrator = true
+    access.pages = [summary("tasks", true)]
+
+    renderPagesRoute()
+
+    expect(screen.getByText("Pages table")).toBeVisible()
+  })
+
+  it("renders the route for a non-Administrator who administers a Page", () => {
+    access.pages = [summary("tasks", true, undefined, true)]
+
+    renderPagesRoute()
+
+    expect(screen.getByText("Pages table")).toBeVisible()
+  })
+
+  it("renders No-access at the same URL for an ordinary authenticated User", () => {
+    access.pages = [summary("tasks", true)]
+
+    renderPagesRoute()
+
+    expect(
+      screen.getByRole("heading", { name: "Access denied" })
+    ).toBeVisible()
+    expect(screen.getByText("You don't have access to this page.")).toBeVisible()
+    expect(screen.queryByText("Pages table")).toBeNull()
   })
 })

@@ -1,6 +1,6 @@
 import { PagesView } from "@/pages/page-admin"
 
-/** The Administrator-only, ungoverned central Pages administration route. */
+/** The central Pages administration route, governed by `PagesAdminRoute`. */
 export function PagesPage() {
   return <PagesView />
 }

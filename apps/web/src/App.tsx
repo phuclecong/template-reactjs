@@ -11,7 +11,11 @@ import {
 import { Providers } from "@/providers"
 import { ProtectedRoute, RedirectIfAuthed } from "@/routes/protected-route"
 import { AppShellLayout } from "@/routes/app-shell-layout"
-import { AdminOnlyRoute, DynamicPageRoute, HomeRedirect } from "@/routes/page-guard"
+import {
+  DynamicPageRoute,
+  HomeRedirect,
+  PagesAdminRoute,
+} from "@/routes/page-guard"
 import { routeLoaders, type RoutePath } from "@/routes/route-loaders"
 
 // Route views are split out of the entry chunk. `routeLoaders` is also used by
@@ -84,7 +88,7 @@ export function App() {
                     caller can view it, otherwise the first accessible Published
                     Page, otherwise the in-shell No-access page (ADR-0028). */}
                 <Route path="/" element={<HomeRedirect />} />
-                <Route element={<AdminOnlyRoute />}>
+                <Route element={<PagesAdminRoute />}>
                   <Route
                     path="/pages"
                     element={
