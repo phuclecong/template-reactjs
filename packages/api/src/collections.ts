@@ -45,10 +45,13 @@ export const resetTokens = new Collection({
   extensions: [persist()],
 })
 
-/** Persisted Page access settings (ADR-0027); seeded idempotently below. */
+/**
+ * Page definitions (ADR-0028); seeded idempotently below. Deliberately not
+ * persisted: Page changes are not durable in development, so the mock reseeds
+ * these on reload instead of hydrating stale definitions from localStorage.
+ */
 export const pages = new Collection({
   schema: pageRecordSchema,
-  extensions: [persist()],
 })
 
 // A record as stored by @msw/data: the schema shape plus internal symbol keys.
@@ -228,9 +231,11 @@ export async function ensureSeedRoles(): Promise<void> {
 const PAGE_SEED_TIMESTAMP = "2026-06-01T00:00:00.000Z"
 
 /**
- * The five Page access seeds (ADR-0027). Dashboard, Tasks, and Settings start
- * public; Users and Roles start private with a View permission for the Member
- * Role. The Administrator System Role is the Page admin of all five; see the
+ * The five Page definition seeds (ADR-0028). All start published and Dashboard
+ * is the Home Page. Dashboard and Tasks are Custom Pages; Users, Roles, and
+ * Settings are System Pages. Dashboard, Tasks, and Settings start public; Users
+ * and Roles start private with a View permission for the Member Role. The
+ * Administrator System Role is the Page admin of all five; see the
  * Administrator round-trip note in the design for why it is stored despite
  * Administrators being implicit everywhere.
  */
@@ -243,6 +248,14 @@ export function pageSeeds(): PageRecord[] {
   const seeds: PageRecord[] = [
     {
       id: "dashboard",
+      system: false,
+      status: "published",
+      title: { en: "Dashboard", vi: "Bảng điều khiển" },
+      description: { en: "A summary of Task activity and progress." },
+      icon: "layout-dashboard",
+      section: null,
+      order: 0,
+      isHome: true,
       accessMode: "public",
       admins: [...admin],
       permissions: [],
@@ -253,6 +266,14 @@ export function pageSeeds(): PageRecord[] {
     },
     {
       id: "tasks",
+      system: false,
+      status: "published",
+      title: { en: "Tasks", vi: "Công việc" },
+      description: { en: "Track and manage the work in progress." },
+      icon: "clipboard-list",
+      section: "manage",
+      order: 1,
+      isHome: false,
       accessMode: "public",
       admins: [...admin],
       permissions: [],
@@ -263,6 +284,14 @@ export function pageSeeds(): PageRecord[] {
     },
     {
       id: "users",
+      system: true,
+      status: "published",
+      title: { en: "Users", vi: "Người dùng" },
+      description: { en: "Manage the people who can sign in." },
+      icon: "users",
+      section: "manage",
+      order: 2,
+      isHome: false,
       accessMode: "private",
       admins: [...admin],
       permissions: [...memberView],
@@ -273,6 +302,14 @@ export function pageSeeds(): PageRecord[] {
     },
     {
       id: "roles",
+      system: true,
+      status: "published",
+      title: { en: "Roles", vi: "Vai trò" },
+      description: { en: "Group access a User can hold." },
+      icon: "shield",
+      section: "manage",
+      order: 3,
+      isHome: false,
       accessMode: "private",
       admins: [...admin],
       permissions: [...memberView],
@@ -283,6 +320,14 @@ export function pageSeeds(): PageRecord[] {
     },
     {
       id: "settings",
+      system: true,
+      status: "published",
+      title: { en: "Settings", vi: "Cài đặt" },
+      description: { en: "Configure application preferences." },
+      icon: "settings",
+      section: "preferences",
+      order: 4,
+      isHome: false,
       accessMode: "public",
       admins: [...admin],
       permissions: [],

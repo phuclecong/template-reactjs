@@ -127,4 +127,59 @@ describe("generated client types", () => {
       string | null | undefined
     >()
   })
+
+  it("matches the contract for the Page definition", () => {
+    type PageId = components["schemas"]["PageId"]
+    type PageStatus = components["schemas"]["PageStatus"]
+    type PageSection = components["schemas"]["PageSection"]
+    type PageIcon = components["schemas"]["PageIcon"]
+    type PageLocalizedText = components["schemas"]["PageLocalizedText"]
+    type Page = components["schemas"]["Page"]
+    type PageSummary = components["schemas"]["PageSummary"]
+    type IconName =
+      | "layout-dashboard"
+      | "clipboard-list"
+      | "users"
+      | "shield"
+      | "settings"
+      | "home"
+      | "folder"
+      | "file-text"
+      | "chart-bar"
+      | "calendar"
+      | "bell"
+      | "mail"
+      | "book-open"
+
+    // The slug replaces the closed five-literal union.
+    expectTypeOf<PageId>().toEqualTypeOf<string>()
+    expectTypeOf<PageStatus>().toEqualTypeOf<"draft" | "published">()
+    expectTypeOf<PageSection>().toEqualTypeOf<"manage" | "preferences">()
+    expectTypeOf<PageIcon>().toEqualTypeOf<IconName>()
+    expectTypeOf<PageLocalizedText>().toEqualTypeOf<{
+      en: string
+      vi?: string
+    }>()
+
+    type DefinitionShape = {
+      id: string
+      system: boolean
+      status: "draft" | "published"
+      title: { en: string; vi?: string }
+      description: { en?: string; vi?: string } | null
+      icon: IconName
+      section: "manage" | "preferences" | null
+      order: number
+      isHome: boolean
+    }
+
+    expectTypeOf<Page>().toMatchTypeOf<DefinitionShape>()
+    expectTypeOf<PageSummary>().toMatchTypeOf<DefinitionShape>()
+    expectTypeOf<Page["section"]>().toEqualTypeOf<
+      "manage" | "preferences" | null
+    >()
+    expectTypeOf<PageSummary["settings"]>().toEqualTypeOf<
+      Page | null | undefined
+    >()
+  })
 })

@@ -26,7 +26,19 @@ function user(roleIds: string[]) {
 }
 
 function summary(id: PageId, access: PageSummary["access"]): PageSummary {
-  return { id, access, settings: null }
+  return {
+    id,
+    system: false,
+    status: "published",
+    title: { en: id },
+    description: null,
+    icon: "settings",
+    section: null,
+    order: 0,
+    isHome: false,
+    access,
+    settings: null,
+  }
 }
 
 const NO_ACCESS = { view: false, edit: false, administer: false }
