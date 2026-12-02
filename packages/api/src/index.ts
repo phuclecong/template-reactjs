@@ -72,6 +72,19 @@ export {
   pageSubjectKey,
   resolveHomePageId,
 } from "./page-access"
+export { endpointAllows, requireEndpoint } from "./page-endpoint-access"
+export type {
+  EndpointGuard,
+  EndpointRequestTarget,
+} from "./page-endpoint-access"
+export type {
+  EndpointClaim,
+  EndpointLevel,
+  ManifestEndpointClaim,
+  PageManifestInput,
+} from "./page-endpoint-manifest"
+export { PAGE_ENDPOINTS } from "./generated/page-endpoints"
+export type { GeneratedPageEndpointClaim } from "./generated/page-endpoints"
 export type {
   EffectivePageAccess,
   PageAccessActor,

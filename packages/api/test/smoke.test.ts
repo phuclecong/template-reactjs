@@ -4856,6 +4856,24 @@ describe("users and roles page access enforcement", () => {
     expect((await api("/api/users")).status).toBe(401)
   })
 
+  it("fails closed for the User catalogue when no Page grants it", async () => {
+    const member = await login("member@example.com", "memberpass")
+
+    // The generated Tasks manifest still claims GET /users, but a claim grants
+    // only while its Page definition exists. Remove both Pages that could
+    // grant the auxiliary read; the endpoint must deny (ADR-0028).
+    for (const id of ["users", "tasks"]) {
+      const page = pages.findFirst((query) => query.where({ id }))
+      if (!page) throw new Error(`${id} Page seed missing`)
+      pages.delete(page)
+    }
+
+    expect((await api("/api/users", { token: member.accessToken })).status).toBe(
+      403
+    )
+    expect((await api("/api/users")).status).toBe(401)
+  })
+
   it("requires Roles view or Users view for GET /roles and Roles view for a single role", async () => {
     const admin = await login("admin@example.com", "adminpass")
     const member = await login("member@example.com", "memberpass")
@@ -5212,5 +5230,134 @@ describe("tasks export", () => {
       (await api("/api/tasks/export?status=nope", { token: admin.accessToken }))
         .status
     ).toBe(400)
+  })
+})
+
+describe("endpoint manifest contract (#154)", () => {
+  function deletePageDefinition(id: string): void {
+    const page = pages.findFirst((query) => query.where({ id }))
+    if (!page) throw new Error(`${id} Page seed missing`)
+    pages.delete(page)
+  }
+
+  it("grants the User catalogue through the Tasks claim alone", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+    const member = await login("member@example.com", "memberpass")
+
+    // Remove the member's System Users view; only the Tasks manifest claim can
+    // still open the catalogue (the static Tasks arm is gone).
+    expect(
+      (
+        await api("/api/pages/users", {
+          method: "PUT",
+          token: admin.accessToken,
+          body: {
+            accessMode: "private",
+            admins: SEEDED_ADMIN,
+            permissions: [],
+          },
+        })
+      ).status
+    ).toBe(200)
+
+    expect(
+      (await api("/api/users", { token: member.accessToken })).status
+    ).toBe(200)
+  })
+
+  it("fails closed for Tasks endpoints when the Tasks definition is deleted", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+    const member = await login("member@example.com", "memberpass")
+
+    deletePageDefinition("tasks")
+
+    // Reads and writes both lose their claim, including for an Administrator:
+    // the resolver grants only while the claim's Page definition exists.
+    expect(
+      (await api("/api/tasks", { token: member.accessToken })).status
+    ).toBe(403)
+    expect(
+      (await api("/api/tasks/export", { token: member.accessToken })).status
+    ).toBe(403)
+    expect(
+      (
+        await api("/api/tasks", {
+          method: "POST",
+          token: member.accessToken,
+          body: { title: "No Page, no write" },
+        })
+      ).status
+    ).toBe(403)
+    expect(
+      (
+        await api("/api/tasks/bulk", {
+          method: "PATCH",
+          token: member.accessToken,
+          body: { ids: ["tsk_001"], status: "done" },
+        })
+      ).status
+    ).toBe(403)
+    expect(
+      (
+        await api("/api/tasks/import", {
+          method: "POST",
+          token: member.accessToken,
+          body: { dryRun: true, rows: [{ line: 2, title: "Blocked" }] },
+        })
+      ).status
+    ).toBe(403)
+    expect(
+      (
+        await api("/api/tasks/tsk_001", {
+          method: "PATCH",
+          token: member.accessToken,
+          body: { title: "Blocked" },
+        })
+      ).status
+    ).toBe(403)
+    expect(
+      (
+        await api("/api/tasks/tsk_001", {
+          method: "DELETE",
+          token: member.accessToken,
+        })
+      ).status
+    ).toBe(403)
+
+    // The same fail-closed decision applies to an Administrator.
+    expect((await api("/api/tasks", { token: admin.accessToken })).status).toBe(
+      403
+    )
+
+    // Unauthenticated callers still get 401 before any Page lookup.
+    expect((await api("/api/tasks")).status).toBe(401)
+
+    // The System Users guard still opens the catalogue independently.
+    expect(
+      (await api("/api/users", { token: member.accessToken })).status
+    ).toBe(200)
+  })
+
+  it("fails closed for the Dashboard summary when the Dashboard definition is deleted", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+    const member = await login("member@example.com", "memberpass")
+
+    deletePageDefinition("dashboard")
+
+    expect(
+      (await api("/api/dashboard/summary", { token: member.accessToken }))
+        .status
+    ).toBe(403)
+    expect(
+      (await api("/api/dashboard/summary", { token: admin.accessToken })).status
+    ).toBe(403)
+    expect((await api("/api/dashboard/summary")).status).toBe(401)
+  })
+
+  it("still grants Tasks endpoints to an Administrator while the definition exists", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+    expect((await api("/api/tasks", { token: admin.accessToken })).status).toBe(
+      200
+    )
   })
 })
