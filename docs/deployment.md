@@ -1,14 +1,15 @@
 # Deployment
 
 This repository is a Turborepo monorepo whose deployable unit is the `apps/web`
-React (Vite) SPA (with `@workspace/ui`, `@workspace/api`, and
-`@workspace/shared-lib` as workspace packages).
+React (Vite) SPA (with `@workspace/ui`, `@workspace/api`,
+`@workspace/shared-lib`, and `@workspace/date-utils` as workspace packages).
 
 > **Status:** no production environment is provisioned in this repository, and
 > none is created by the tooling. This document describes how to deploy
 > `apps/web` to [Vercel](https://vercel.com) when a host is set up. CI (see
 > [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) runs lint,
-> typecheck, test, and build on every PR, but does **not** deploy.
+> typecheck, unit tests, build, Storybook interaction tests, performance
+> budgets, and Playwright e2e on every PR, but does **not** deploy.
 
 ## Target
 
@@ -30,10 +31,11 @@ The app is a pure client-side SPA, so it needs a SPA fallback (every route →
 
 ## Environment variables
 
-| Variable                | Required | Purpose                                                                                                                                                                                                                    |
-| ----------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `VITE_API_URL`          | optional | Real backend origin (including the `/api` prefix). When set, the app calls it directly (CORS must be enabled on the backend); when unset, the in-browser MSW mock serves the API.                                          |
-| `VITE_GOOGLE_CLIENT_ID` | optional | Public Google OAuth client ID for Google sign-in. When set, the app renders Google's real button; when unset, mock mode shows a demo identity and a real-backend build hides Google sign-in. No client secret is involved. |
+| Variable                  | Required | Purpose                                                                                                                                                                                                                    |
+| ------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `VITE_API_URL`            | optional | Real backend origin, including its prefix (the contract advertises `/api/v1`). When set, the app calls it directly (CORS must be enabled on the backend); when unset, the in-browser MSW mock serves the API at `/api`.    |
+| `VITE_GOOGLE_CLIENT_ID`   | optional | Public Google OAuth client ID for Google sign-in. When set, the app renders Google's real button; when unset, mock mode shows a demo identity and a real-backend build hides Google sign-in. No client secret is involved. |
+| `VITE_MOCK_LIVE_ACTIVITY` | optional | Mock-mode only. Set to `false` to stop the simulated Task activity loop behind `/api/events` (the e2e suite does this and drives the mutation itself). Ignored when `VITE_API_URL` is set.                                 |
 
 ## Steps
 
@@ -81,8 +83,11 @@ To enable real Google sign-in:
 5. Ensure the backend verifies the ID token's signature, its `aud` claim against
    the client ID, `iss`, `exp`, and `email_verified` before it starts a session.
 
-For the backend implementation checklist, see the
-[FastAPI Google sign-in checklist](fastapi-google-signin.md).
+The backend side of this flow — verifying the ID token and exchanging it for
+the application's own Access token — is specified in `POST /auth/google` in
+[`packages/api/openapi.yaml`](../packages/api/openapi.yaml) and in
+[ADR-0025](adr/0025-google-sign-in-gis-id-tokens.md).
 
 The client ID is public and safe to ship in the bundle. Never put the client
-secret in the SPA. See ADR-0025 for the wider decision.
+secret in the SPA. See
+[ADR-0025](adr/0025-google-sign-in-gis-id-tokens.md) for the wider decision.

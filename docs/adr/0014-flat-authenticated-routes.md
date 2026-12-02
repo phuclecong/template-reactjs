@@ -1,4 +1,4 @@
-# Flat authenticated routes with client-side legacy aliases
+# Flat authenticated routes
 
 **Status**: accepted
 
@@ -7,5 +7,13 @@ The authenticated pages live at top-level paths — `/tasks`, `/users`, `/settin
 ## Consequences
 
 - `/dashboard` is a lazy route inside the same shell as the other authenticated pages, so the placeholder costs its own chunk rather than bytes on `/login` or `/tasks`.
-- ~~`DashboardLayout` and `DashboardShell` keep their names: **Dashboard** names the authenticated surface (see `GLOSSARY.md`), not the `/dashboard` prefix.~~ Superseded by ADR-0020's glossary change: **Dashboard** now names the home page and the persistent frame is the **App shell**, so the pair was renamed to `AppShellLayout`/`AppShell`. The routing decision above is unchanged.
+- ~~`DashboardLayout` and `DashboardShell` keep their names: **Dashboard** names the authenticated surface (see `GLOSSARY.md`), not the `/dashboard` prefix.~~ Superseded by ADR-0027's glossary change: **Dashboard** now names the home page and the persistent frame is the **App shell**, so the pair was renamed to `AppShellLayout`/`AppShell`. The routing decision above is unchanged.
 - A catch-all 404, HTTP redirects, or query/hash preservation require revisiting this ADR.
+
+## Amendments
+
+- The `/dashboard/*` legacy aliases described above were removed when the feature
+  slices moved under `apps/web/src/pages/`; only the flat top-level routes
+  (`/dashboard`, `/tasks`, `/users`, `/roles`, `/settings`, `/profile`) remain.
+- `/dashboard` now renders the live Task summary (ADR-0027), not a heading-only
+  placeholder. The decision to keep it as the authenticated home is unchanged.

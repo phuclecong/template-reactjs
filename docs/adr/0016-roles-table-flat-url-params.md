@@ -35,7 +35,7 @@ Tasks tables.
 
 ## Consequences
 
-- `apps/web/src/features/roles/utils/url-state.ts` owns URL parsing and
+- `apps/web/src/pages/roles/utils/url-state.ts` owns URL parsing and
   serialization; `RolesTable` seeds `useTable` from it and mirrors state back.
 - Values are percent-encoded, so reserved characters in text filters round-trip.
 - `status` stays a single comma-joined parameter, consistent with ADR-0008,
