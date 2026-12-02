@@ -83,7 +83,8 @@ function isPathWithin(pathname: string, slug: string): boolean {
  * no section is routable but absent from navigation. Titles render from the
  * Page definition with `vi -> en` fallback, and icons come from the curated
  * map. The header is the resolved home destination and links to `/`. The
- * Administrator-only "Pages" entry is chrome, not a governed Page.
+ * "Pages" entry — shown to an Administrator or any caller who administers a
+ * Page — is chrome, not a governed Page.
  */
 export function AppSidebar({
   user,
@@ -124,6 +125,11 @@ export function AppSidebar({
     active: pathname === "/pages" || pathname.startsWith("/pages/"),
   }
 
+  // The Pages surface is reachable by an Administrator or any caller who
+  // administers at least one Page. It is chrome, not a governed Page.
+  const canAdministerPages =
+    isAdministrator || (pages ?? []).some((page) => page.access.administer)
+
   const navSections = PAGE_SECTIONS.map((section) => ({
     key: section,
     labelKey: SECTION_LABEL_KEYS[section],
@@ -137,11 +143,9 @@ export function AppSidebar({
           icon: pageIcon(page.icon),
           active: isPathWithin(pathname, page.id),
         })),
-      // The Administrator-only Pages surface is not a governed Page, so it is
-      // appended outside the snapshot and keeps its section visible even when
-      // every governed Manage item is hidden. Ticket #152 widens this to Page
-      // admins.
-      ...(section === "manage" && isAdministrator ? [pagesEntry] : []),
+      // Appended outside the snapshot so the Manage section stays visible even
+      // when every governed Manage item is hidden.
+      ...(section === "manage" && canAdministerPages ? [pagesEntry] : []),
     ],
   })).filter((section) => section.items.length > 0)
 

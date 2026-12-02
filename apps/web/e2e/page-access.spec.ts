@@ -3,7 +3,6 @@ import { expect, test, type ConsoleMessage, type Page } from "@playwright/test"
 import {
   findConsoleEvent,
   login,
-  loginExpecting,
   loginToTasks,
   openTasks,
   rowByText,
@@ -58,21 +57,36 @@ async function setPageAccess(page: Page, pageId: string, body: unknown) {
 }
 
 /**
- * A mock bearer token for the seeded Administrator. The mock API authorises on
- * the token, not the UI session, so a test can change Page settings while a
- * member is signed in.
+ * Mints a bearer token for the seeded Administrator through the mock login
+ * endpoint. The mock API authorises on the token, not the UI session, so a test
+ * can change Page settings while a member is signed in. The worker is probed
+ * first because a fetch made right after a document load can escape it.
  */
-function adminAccessToken(): string {
-  const payload = Buffer.from(
-    JSON.stringify({
-      sub: "usr_admin",
-      roleIds: ["rol_admin"],
-      type: "access",
-      passwordVersion: 0,
-    }),
-    "utf8"
-  ).toString("base64url")
-  return `mock.${payload}`
+async function administratorAccessToken(page: Page): Promise<string> {
+  return page.evaluate(async () => {
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      const probe = await fetch("/api/pages")
+      const contentType = probe.headers.get("content-type") ?? ""
+      if (probe.status !== 404 && contentType.includes("application/json")) {
+        break
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+
+    const response = await fetch("/api/auth/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        email: "admin@example.com",
+        password: "adminpass",
+      }),
+    })
+    if (!response.ok) {
+      throw new Error(`Administrator login failed: ${response.status}`)
+    }
+    const body = (await response.json()) as { accessToken: string }
+    return body.accessToken
+  })
 }
 
 /**
@@ -91,37 +105,22 @@ async function waitForAccessSnapshot(page: Page) {
  * the User under test first and apply the change in that same session.
  */
 async function setPageAccessAsAdmin(page: Page, pageId: string, body: unknown) {
+  const token = await administratorAccessToken(page)
   await page.evaluate(
-    async ({ id, settings, token }) => {
-      const headers = {
-        "content-type": "application/json",
-        authorization: `Bearer ${token}`,
-      }
-
-      let workerReady = false
-      for (let attempt = 0; attempt < 50; attempt += 1) {
-        const probe = await fetch("/api/pages", { headers })
-        const contentType = probe.headers.get("content-type") ?? ""
-        if (probe.status !== 404 && contentType.includes("application/json")) {
-          workerReady = true
-          break
-        }
-        await new Promise((resolve) => setTimeout(resolve, 100))
-      }
-      if (!workerReady) {
-        throw new Error("The mock worker did not start serving page requests.")
-      }
-
+    async ({ id, settings, bearer }) => {
       const response = await fetch(`/api/pages/${id}`, {
         method: "PUT",
-        headers,
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${bearer}`,
+        },
         body: JSON.stringify(settings),
       })
       if (!response.ok) {
         throw new Error(`Failed to set Page access: ${response.status}`)
       }
     },
-    { id: pageId, settings: body, token: adminAccessToken() }
+    { id: pageId, settings: body, bearer: token }
   )
 
   // Page changes are not Live events; the shared Pages query refetches when the
@@ -401,18 +400,10 @@ test("a member with no accessible Pages lands on the in-shell No-access page", a
   await expect(page.getByRole("link", { name: "Go to Profile" })).toBeVisible()
 })
 
-test("an Administrator uses the Pages table and a Page admin cannot reach it", async ({
+test("an Administrator sees every Page and its implementation state in the Pages table", async ({
   page,
 }) => {
   await login(page, "admin@example.com", "adminpass")
-  await setPageAccess(page, "tasks", {
-    accessMode: "public",
-    admins: [
-      { type: "role", id: "rol_admin" },
-      { type: "user", id: "usr_member" },
-    ],
-    permissions: [],
-  })
 
   await page.getByRole("link", { name: "Pages" }).click()
   await expect(page).toHaveURL(/\/pages$/)
@@ -427,6 +418,17 @@ test("an Administrator uses the Pages table and a Page admin cannot reach it", a
   }
   await expect(page.locator("[data-active]").first()).toContainText("Pages")
 
+  // The table reports lifecycle, implementation availability, and access.
+  const tasksRow = table.getByRole("row", { name: /Tasks/ })
+  await expect(tasksRow.getByText("Published")).toBeVisible()
+  await expect(tasksRow.getByText("Component: Available")).toBeVisible()
+  await expect(tasksRow.getByText("Manifest: Available")).toBeVisible()
+  await expect(tasksRow.getByText("Public")).toBeVisible()
+  const usersRow = table.getByRole("row", { name: /Users/ })
+  await expect(usersRow.getByText("Component: Available")).toBeVisible()
+  // System Pages keep static guards instead of a Page manifest.
+  await expect(usersRow.getByText("Manifest: Missing")).toBeVisible()
+
   await page
     .getByRole("button", { name: "Manage access for Dashboard" })
     .click()
@@ -437,24 +439,72 @@ test("an Administrator uses the Pages table and a Page admin cannot reach it", a
   ).toBeVisible()
   await dialog.getByRole("button", { name: "Cancel" }).click()
   await expect(dialog).toBeHidden()
+})
 
-  await signOut(page)
+test("a Page admin reaches /pages and sees only the Pages they administer", async ({
+  page,
+}) => {
+  // Sign in as the target User first: Page definitions are not persisted, so a
+  // full reload would reseed them. The settings are applied in this document.
+  await login(page, "member@example.com", "memberpass")
+  await waitForAccessSnapshot(page)
+  await setPageAccessAsAdmin(page, "tasks", {
+    accessMode: "public",
+    admins: [
+      { type: "role", id: "rol_admin" },
+      { type: "user", id: "usr_member" },
+    ],
+    permissions: [],
+  })
 
-  await loginExpecting(
-    page,
-    "member@example.com",
-    "memberpass",
-    /^\/dashboard$/
-  )
+  // The shared snapshot refetch adds the Pages entry to Manage.
+  const pagesLink = page.getByRole("link", { name: "Pages" })
+  await expect(pagesLink).toBeVisible()
+  await pagesLink.click()
+  await expect(page).toHaveURL(/\/pages$/)
+  await expect(page.getByRole("heading", { name: "Pages" })).toBeVisible()
+
+  // Only the administered Page, even though the snapshot also carries the
+  // published Pages they can merely view for navigation.
+  const table = page.getByRole("table")
+  await expect(table.getByRole("row", { name: /Tasks/ })).toBeVisible()
+  for (const label of ["Dashboard", "Users", "Roles", "Settings"]) {
+    await expect(
+      table.getByRole("row", { name: new RegExp(label) })
+    ).toHaveCount(0)
+  }
+
+  // No Administrator-only creation, deletion, or Home controls render.
+  await expect(
+    page.getByRole("button", { name: /new page/i })
+  ).toHaveCount(0)
+  await expect(page.getByRole("button", { name: /delete/i })).toHaveCount(0)
+  await expect(
+    page.getByRole("button", { name: /set as home|home page/i })
+  ).toHaveCount(0)
+
+  // The administered Page keeps its access action.
+  await expect(
+    page.getByRole("button", { name: "Manage access for Tasks" })
+  ).toBeVisible()
+})
+
+test("an ordinary User is denied /pages and has no Pages entry", async ({
+  page,
+}) => {
+  await login(page, "bob@example.com", "bobpass")
+
   await expect(page.getByRole("link", { name: "Pages" })).toHaveCount(0)
 
-  // A Page admin (not an Administrator) is never allowed into the ungoverned
-  // Pages table; the URL stays and the generic No-access page renders.
   await page.goto("/pages")
   await expect(page).toHaveURL(/\/pages$/)
   await expect(
     page.getByRole("heading", { name: "Access denied" })
   ).toBeVisible()
+  await expect(
+    page.getByText("You don't have access to this page.")
+  ).toBeVisible()
+  await expect(page.getByRole("table")).toHaveCount(0)
 })
 
 test("the Settings header opens the shared access settings dialog", async ({

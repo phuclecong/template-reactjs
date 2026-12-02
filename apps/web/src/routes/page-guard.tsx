@@ -68,16 +68,18 @@ export function DynamicPageRoute() {
 }
 
 /**
- * Administrator-only guard for the ungoverned `/pages` table (ADR-0028). It
- * never redirects: while the access query resolves it paints the Pages skeleton,
- * then an Administrator gets the route and everyone else the generic in-shell
- * No-access page.
+ * Guard for the `/pages` table (ADR-0028). It never redirects: while the access
+ * query resolves it paints the Pages skeleton, then an Administrator or a
+ * caller who administers at least one Page gets the route (the table itself
+ * filters non-Administrators to administered Pages). Everyone else receives the
+ * generic in-shell No-access page.
  */
-export function AdminOnlyRoute() {
-  const { isAdministrator, isLoading } = usePageAccess()
+export function PagesAdminRoute() {
+  const { isAdministrator, isLoading, pages } = usePageAccess()
 
   if (isLoading) return <PagesPageSkeleton />
   if (isAdministrator) return <Outlet />
+  if (pages?.some((page) => page.access.administer)) return <Outlet />
 
   return <NoAccessPage pageId={null} />
 }

@@ -65,6 +65,7 @@ const dataProvider = {
 } as unknown as DataProvider
 
 const VIEW = { view: true, edit: true, administer: false }
+const ADMINISTER = { view: true, edit: true, administer: true }
 const DENIED = { view: false, edit: false, administer: false }
 
 function page(id: string, overrides: Partial<Summary> = {}): Summary {
@@ -309,7 +310,7 @@ describe("AppSidebar home header", () => {
 })
 
 describe("AppSidebar Pages admin entry", () => {
-  it("shows the Pages entry only to an Administrator", () => {
+  it("shows the Pages entry to an Administrator", () => {
     pageAccess.pages = [page("tasks")]
     pageAccess.isAdministrator = true
 
@@ -320,7 +321,17 @@ describe("AppSidebar Pages admin entry", () => {
     ).toHaveAttribute("href", "/pages")
   })
 
-  it("hides the Pages entry from a non-Administrator", () => {
+  it("shows the Pages entry to a non-Administrator who administers a Page", () => {
+    pageAccess.pages = [page("tasks", { access: ADMINISTER })]
+
+    const { container } = renderShellAt("/tasks")
+
+    expect(
+      within(navOf(container)).getByRole("link", { name: "Pages" })
+    ).toHaveAttribute("href", "/pages")
+  })
+
+  it("hides the Pages entry from a User who administers no Page", () => {
     pageAccess.pages = [page("tasks")]
 
     const { container } = renderShellAt("/tasks")

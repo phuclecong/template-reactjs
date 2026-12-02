@@ -14,23 +14,31 @@ import {
 
 import { AccessSettingsDialog } from "@/components/access-settings-dialog"
 import { PagesPageSkeleton } from "@/components/page-skeletons"
+import { hasPageComponent, hasPageManifest } from "@/pages/page-components"
 import { usePageAccess } from "@/providers/page-access"
 
 /**
- * The central Pages administration table (ADR-0027). Administrator-only and
- * ungoverned: it reads the shared `GET /pages` snapshot, where an Administrator
- * receives every Page with the settings they administer. No search, filter, or
- * pagination; the row action opens the shared Access settings dialog with an
- * accessible name that identifies the Page. Tickets #152/#159 rewrite the rest
- * of the table; its titles already render from the definition.
+ * The central Pages administration table (ADR-0028). It reads the shared
+ * `GET /pages` snapshot: an Administrator governs every Page, including drafts,
+ * while a Page admin sees only the Pages they administer. The snapshot also
+ * carries published Pages for navigation, so non-Administrators filter it here.
+ *
+ * The table shows the definition the database owns — localized title and
+ * description, lifecycle status, build implementation availability, and access
+ * settings. Creation, deletion, and Home controls belong to later tickets; this
+ * surface renders none of them for any caller.
  */
 export function PagesView() {
   const { t, i18n } = useTranslation()
-  const { pages, isLoading } = usePageAccess()
+  const { pages, isAdministrator, isLoading } = usePageAccess()
   const language = i18n.resolvedLanguage ?? i18n.language
   const [adminPageId, setAdminPageId] = useState<PageId | null>(null)
 
   if (isLoading || !pages) return <PagesPageSkeleton />
+
+  const visiblePages = isAdministrator
+    ? pages
+    : pages.filter((page) => page.access.administer)
 
   return (
     <main className="flex flex-col gap-6 p-6">
@@ -39,6 +47,9 @@ export function PagesView() {
         <TableHeader>
           <TableRow>
             <TableHead>{t("pages.columns.page")}</TableHead>
+            <TableHead>{t("pages.columns.description")}</TableHead>
+            <TableHead>{t("pages.columns.status")}</TableHead>
+            <TableHead>{t("pages.columns.implementation")}</TableHead>
             <TableHead>{t("pages.columns.accessMode")}</TableHead>
             <TableHead>{t("pages.columns.admins")}</TableHead>
             <TableHead>{t("pages.columns.permissions")}</TableHead>
@@ -48,14 +59,44 @@ export function PagesView() {
           </TableRow>
         </TableHeader>
         <TableBody>
-          {pages.map((summary) => {
+          {visiblePages.map((summary) => {
             const title = resolveLocalizedText(summary.title, language)
+            const description = resolveLocalizedText(
+              summary.description,
+              language
+            )
             const settings = summary.settings
             const admins = settings?.admins ?? []
             const permissions = settings?.permissions ?? []
+            const componentAvailable = hasPageComponent(summary.id)
+            const manifestAvailable = hasPageManifest(summary.id)
             return (
               <TableRow key={summary.id}>
                 <TableCell>{title}</TableCell>
+                <TableCell>{description || "—"}</TableCell>
+                <TableCell>
+                  {summary.status === "draft"
+                    ? t("pages.status.draft")
+                    : t("pages.status.published")}
+                </TableCell>
+                <TableCell>
+                  <span className="block">
+                    {t("pages.implementation.line", {
+                      part: t("pages.implementation.component"),
+                      state: componentAvailable
+                        ? t("pages.implementation.available")
+                        : t("pages.implementation.missing"),
+                    })}
+                  </span>
+                  <span className="block text-muted-foreground">
+                    {t("pages.implementation.line", {
+                      part: t("pages.implementation.manifest"),
+                      state: manifestAvailable
+                        ? t("pages.implementation.available")
+                        : t("pages.implementation.missing"),
+                    })}
+                  </span>
+                </TableCell>
                 <TableCell>
                   {settings ? t(`accessSettings.${settings.accessMode}`) : "—"}
                 </TableCell>
@@ -79,17 +120,19 @@ export function PagesView() {
                     : "—"}
                 </TableCell>
                 <TableCell>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    aria-label={t("pages.manageAccess", {
-                      page: title,
-                    })}
-                    onClick={() => setAdminPageId(summary.id)}
-                  >
-                    {t("pages.manage")}
-                  </Button>
+                  {summary.access.administer ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      aria-label={t("pages.manageAccess", {
+                        page: title,
+                      })}
+                      onClick={() => setAdminPageId(summary.id)}
+                    >
+                      {t("pages.manage")}
+                    </Button>
+                  ) : null}
                 </TableCell>
               </TableRow>
             )

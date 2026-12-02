@@ -9,7 +9,6 @@ import {
 import {
   effectivePageAccess,
   isPageAdmin,
-  PAGE_IDS,
   pageSubjectKey,
   type EffectivePageAccess,
   type PageAccessMode,
@@ -271,25 +270,28 @@ export function getPageProjection(pageId: PageId): PageProjection | null {
 }
 
 /**
- * Lists the seeded Pages with the caller's effective access and administered
- * settings. Visibility filtering (published Pages plus drafts the caller
- * administers) arrives with the lifecycle work; this ticket still returns all
- * five seeds to every authenticated caller.
+ * Lists the open Page set for navigation and the Pages table (ADR-0028).
+ * Every authenticated caller receives every Published Page — navigation later
+ * filters by `access.view` — plus the Draft Pages they administer. Full settings
+ * are included only where the caller administers the Page. The order is the
+ * database's: `order`, ties broken by slug.
  */
 export function listPagesForActor(actor: UserEntity): PageSummaryProjection[] {
   const accessOf = pageAccessOf(actor)
-  return PAGE_IDS.flatMap((id) => {
-    const stored = findPage(id)
-    if (!stored) return []
-    const access = accessOf(id)
-    return [
-      {
-        ...projectDefinition(stored),
-        access,
-        settings: access.administer ? projectPage(stored) : null,
-      },
-    ]
-  })
+  return pages
+    .all()
+    .flatMap((stored) => {
+      const access = accessOf(stored.id)
+      if (stored.status !== "published" && !access.administer) return []
+      return [
+        {
+          ...projectDefinition(stored),
+          access,
+          settings: access.administer ? projectPage(stored) : null,
+        },
+      ]
+    })
+    .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
 }
 
 function isPageAccessMode(value: unknown): value is PageAccessMode {

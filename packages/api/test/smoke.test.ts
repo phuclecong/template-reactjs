@@ -3958,6 +3958,45 @@ describe("resolveHomePageId", () => {
   })
 })
 
+/**
+ * Creates a Page record directly in the in-memory collection. Pages seeded
+ * through `/pages` creation arrive in a later ticket, so the visibility rules
+ * are exercised here with the same record shape the API reads.
+ */
+async function createPageRecord(
+  overrides: Partial<{
+    id: string
+    status: "draft" | "published"
+    order: number
+    admins: Array<{ type: "user" | "role"; id: string }>
+    permissions: Array<{
+      type: "user" | "role"
+      id: string
+      level: "view" | "edit"
+    }>
+  }> & { id: string }
+) {
+  const now = "2026-01-02T00:00:00.000Z"
+  return pages.create({
+    id: overrides.id,
+    system: false,
+    status: overrides.status ?? "draft",
+    title: { en: overrides.id },
+    description: { en: `${overrides.id} description` },
+    icon: "file-text" as const,
+    section: null,
+    order: overrides.order ?? 50,
+    isHome: false,
+    accessMode: "private" as const,
+    admins: overrides.admins ?? [{ type: "role" as const, id: "rol_admin" }],
+    permissions: overrides.permissions ?? [],
+    createdAt: now,
+    updatedAt: now,
+    createdBy: null,
+    updatedBy: null,
+  })
+}
+
 describe("pages", () => {
   it("seeds all five pages idempotently with the specified access matrix", async () => {
     expect(pages.all()).toHaveLength(5)
@@ -4125,6 +4164,149 @@ describe("pages", () => {
       icon: "settings",
       section: "preferences",
       order: 4,
+    })
+  })
+
+  it("lists published Pages to a regular User and no drafts", async () => {
+    await createPageRecord({
+      id: "custom-report",
+      status: "published",
+      order: 7,
+    })
+    await createPageRecord({ id: "secret-draft", status: "draft", order: 8 })
+
+    const bob = await login("bob@example.com", "bobpass")
+    const res = await api("/api/pages", { token: bob.accessToken })
+    expect(res.status).toBe(200)
+    const list = (await res.json()) as PageSummaryShape[]
+
+    // Every published Page, including a Page outside the seeded five, arrives
+    // for navigation; a draft the caller does not administer does not.
+    expect(list.map((page) => page.id)).toEqual([
+      "dashboard",
+      "tasks",
+      "users",
+      "roles",
+      "settings",
+      "custom-report",
+    ])
+    expect(list.some((page) => page.id === "secret-draft")).toBe(false)
+    for (const page of list) {
+      expect(page.settings).toBeNull()
+    }
+  })
+
+  it("adds only the drafts a Page admin administers to the published set", async () => {
+    const member = await login("member@example.com", "memberpass")
+    const tasksPage = pages.findFirst((query) => query.where({ id: "tasks" }))
+    expect(tasksPage).toBeTruthy()
+    if (!tasksPage) throw new Error("tasks page seed missing")
+    await pages.update(tasksPage, {
+      data(draft) {
+        draft.admins = [
+          { type: "role", id: "rol_admin" },
+          { type: "user", id: "usr_member" },
+        ]
+      },
+      strict: true,
+    })
+
+    await createPageRecord({
+      id: "member-draft",
+      status: "draft",
+      order: 6,
+      admins: [{ type: "user", id: "usr_member" }],
+    })
+    await createPageRecord({
+      id: "other-draft",
+      status: "draft",
+      order: 5,
+      admins: [{ type: "role", id: "rol_admin" }],
+    })
+
+    const res = await api("/api/pages", { token: member.accessToken })
+    expect(res.status).toBe(200)
+    const list = (await res.json()) as PageSummaryShape[]
+
+    expect(list.map((page) => page.id)).toEqual([
+      "dashboard",
+      "tasks",
+      "users",
+      "roles",
+      "settings",
+      "member-draft",
+    ])
+    expect(list.some((page) => page.id === "other-draft")).toBe(false)
+
+    // Administered Pages carry settings; merely published Pages do not.
+    const tasks = list.find((page) => page.id === "tasks")
+    expect(tasks?.access).toEqual({
+      view: true,
+      edit: true,
+      administer: true,
+    })
+    expect(tasks?.settings).not.toBeNull()
+    expect(tasks?.settings?.admins).toContainEqual({
+      type: "user",
+      id: "usr_member",
+      name: "Alice Member",
+    })
+
+    const memberDraft = list.find((page) => page.id === "member-draft")
+    expect(memberDraft?.access).toEqual({
+      view: true,
+      edit: true,
+      administer: true,
+    })
+    expect(memberDraft?.settings).not.toBeNull()
+    expect(memberDraft?.settings).toMatchObject({
+      id: "member-draft",
+      status: "draft",
+      admins: [{ type: "user", id: "usr_member" }],
+    })
+    expect(list.find((page) => page.id === "dashboard")?.settings).toBeNull()
+  })
+
+  it("lists every Page including drafts to an Administrator in navigation order", async () => {
+    await createPageRecord({
+      id: "member-draft",
+      status: "draft",
+      order: 6,
+      admins: [{ type: "user", id: "usr_member" }],
+    })
+    await createPageRecord({
+      id: "other-draft",
+      status: "draft",
+      order: 5,
+      admins: [{ type: "role", id: "rol_admin" }],
+    })
+
+    const admin = await login("admin@example.com", "adminpass")
+    const res = await api("/api/pages", { token: admin.accessToken })
+    expect(res.status).toBe(200)
+    const list = (await res.json()) as PageSummaryShape[]
+
+    expect(list.map((page) => page.id)).toEqual([
+      "dashboard",
+      "tasks",
+      "users",
+      "roles",
+      "settings",
+      "other-draft",
+      "member-draft",
+    ])
+    for (const page of list) {
+      expect(page.access).toEqual({ view: true, edit: true, administer: true })
+      expect(page.settings).not.toBeNull()
+    }
+
+    // A draft's access reports administer/edit for the Administrator who sees
+    // it, not merely view.
+    const otherDraft = list.find((page) => page.id === "other-draft")
+    expect(otherDraft?.access).toEqual({
+      view: true,
+      edit: true,
+      administer: true,
     })
   })
 
