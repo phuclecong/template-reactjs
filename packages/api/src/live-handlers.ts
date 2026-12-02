@@ -5,6 +5,7 @@ import {
   subscribeToTaskLiveEvents,
   type TaskLiveEvent,
 } from "./live-events"
+import { endpointAllows } from "./page-endpoint-access"
 import { pageAccessOf } from "./page-service"
 import { getUserByAccessToken } from "./service"
 
@@ -42,11 +43,21 @@ export function createLiveHandlers({
 
         const actor = getUserByAccessToken(token)
         // The task live channel feeds both the Tasks table and the Dashboard
-        // summary, so either Page's view level opens it (ADR-0027).
+        // summary, so either Page's view level opens it (ADR-0027). The
+        // Custom Pages' manifests also claim GET /api/events, so a matching
+        // claim may grant it too (ADR-0028, expand half).
         const accessOf = actor ? pageAccessOf(actor) : null
-        const mayViewChannel =
+        const staticAllows =
           accessOf !== null &&
           (accessOf("tasks").view || accessOf("dashboard").view)
+        const claimAllows =
+          actor !== null &&
+          endpointAllows(
+            actor,
+            { method: "GET", path: new URL(request.url).pathname },
+            "view"
+          )
+        const mayViewChannel = staticAllows || claimAllows
 
         if (channel !== CHANNEL || !actor || !mayViewChannel) {
           client.error()
