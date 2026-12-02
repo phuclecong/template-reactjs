@@ -195,15 +195,16 @@ function listUsers(request: Request): Response {
     return fail("unauthorized", "Authentication required.", 401)
   }
   // The User catalogue backs the Users Page and the Tasks Page's assignee
-  // display/picker, so Users view, Tasks view, or a matching Custom Page claim
-  // is enough (auxiliary read).
+  // display/picker, so the System Users view or a matching Custom Page claim is
+  // enough (auxiliary read). The Tasks manifest owns the claim for GET
+  // /api/users, so there is no separate static Tasks arm.
   const access = pageAccessOf(actor)
   const claimAllows = endpointAllows(
     actor,
     { method: "GET", path: requestPath(request) },
     "view"
   )
-  if (!access("users").view && !access("tasks").view && !claimAllows) {
+  if (!access("users").view && !claimAllows) {
     return fail("forbidden", "You do not have access to this Page.", 403)
   }
 
@@ -271,18 +272,15 @@ type FilteredTasks = { items: TaskEntity[] } | { response: Response }
  * returns JSON, while the export serializes every matching row to CSV.
  */
 function resolveFilteredTasks(request: Request): FilteredTasks {
-  const guard = requirePageLevel(request, "tasks", "view")
-  if ("response" in guard) return { response: guard.response }
-
-  // Expand half of the guard refactor: the manifest claim and the static guard
-  // authorize the same Page access, so consulting the resolver adds no new
-  // denial or grant. #154 removes the static guard once the claims own it.
-  const endpointGuard = requireEndpoint(
+  // The Tasks manifest owns the read claims (ADR-0028); the resolver grants
+  // only while the Tasks Page definition exists, so a deleted Page fails
+  // closed. The list and export endpoints are both GET claims at view level.
+  const guard = requireEndpoint(
     request,
     { method: "GET", path: requestPath(request) },
     "view"
   )
-  if ("response" in endpointGuard) return { response: endpointGuard.response }
+  if ("response" in guard) return { response: guard.response }
 
   const url = new URL(request.url)
   const q = url.searchParams.get("q")?.trim().toLowerCase()
@@ -448,14 +446,12 @@ function exportTasks(request: Request): Response {
 
 /** Applies a partial update to several tasks; members may only touch their own. */
 async function bulkUpdateTasks(request: Request): Promise<Response> {
-  const guard = requirePageLevel(request, "tasks", "edit")
-  if ("response" in guard) return guard.response
-  const endpointGuard = requireEndpoint(
+  const guard = requireEndpoint(
     request,
     { method: "PATCH", path: requestPath(request) },
     "edit"
   )
-  if ("response" in endpointGuard) return endpointGuard.response
+  if ("response" in guard) return guard.response
   const actor = guard.actor
 
   const body = await readJson(request)
@@ -1347,15 +1343,14 @@ function toPlanEntry(item: ImportClassification): TaskImportPlanEntry {
  */
 async function importTasks(request: Request): Promise<Response> {
   // Import follows Tasks edit (ADR-0027 amendment to ADR-0021): a member with
-  // Tasks edit may import; there is no separate Administrator-only check.
-  const guard = requirePageLevel(request, "tasks", "edit")
-  if ("response" in guard) return guard.response
-  const endpointGuard = requireEndpoint(
+  // Tasks edit may import; there is no separate Administrator-only check. The
+  // Tasks manifest claims POST /api/tasks/import at edit.
+  const guard = requireEndpoint(
     request,
     { method: "POST", path: requestPath(request) },
     "edit"
   )
-  if ("response" in endpointGuard) return endpointGuard.response
+  if ("response" in guard) return guard.response
 
   const rawBody = await request.text()
   if (new TextEncoder().encode(rawBody).byteLength > TASK_IMPORT_MAX_BYTES) {
@@ -1627,14 +1622,12 @@ export const dataHandlers = [
   http.get("*/api/tasks/export", ({ request }) => exportTasks(request)),
 
   http.post("*/api/tasks", async ({ request }) => {
-    const guard = requirePageLevel(request, "tasks", "edit")
-    if ("response" in guard) return guard.response
-    const endpointGuard = requireEndpoint(
+    const guard = requireEndpoint(
       request,
       { method: "POST", path: requestPath(request) },
       "edit"
     )
-    if ("response" in endpointGuard) return endpointGuard.response
+    if ("response" in guard) return guard.response
     const actor = guard.actor
     const body = await readJson(request)
     if (!body || typeof body.title !== "string" || body.title.trim() === "") {
@@ -1675,14 +1668,12 @@ export const dataHandlers = [
   http.post("*/api/tasks/import", ({ request }) => importTasks(request)),
 
   http.patch("*/api/tasks/:id", async ({ request, params }) => {
-    const guard = requirePageLevel(request, "tasks", "edit")
-    if ("response" in guard) return guard.response
-    const endpointGuard = requireEndpoint(
+    const guard = requireEndpoint(
       request,
       { method: "PATCH", path: requestPath(request) },
       "edit"
     )
-    if ("response" in endpointGuard) return endpointGuard.response
+    if ("response" in guard) return guard.response
     const actor = guard.actor
     const id = pathParam(params.id)
     const target = id
@@ -1732,14 +1723,12 @@ export const dataHandlers = [
   }),
 
   http.delete("*/api/tasks/:id", ({ request, params }) => {
-    const guard = requirePageLevel(request, "tasks", "edit")
-    if ("response" in guard) return guard.response
-    const endpointGuard = requireEndpoint(
+    const guard = requireEndpoint(
       request,
       { method: "DELETE", path: requestPath(request) },
       "edit"
     )
-    if ("response" in endpointGuard) return endpointGuard.response
+    if ("response" in guard) return guard.response
     const actor = guard.actor
     const id = pathParam(params.id)
     const target = id
@@ -1756,14 +1745,13 @@ export const dataHandlers = [
 
   // ---- dashboard ----
   http.get("*/api/dashboard/summary", ({ request }) => {
-    const guard = requirePageLevel(request, "dashboard", "view")
-    if ("response" in guard) return guard.response
-    const endpointGuard = requireEndpoint(
+    // The Dashboard manifest owns GET /api/dashboard/summary at view level.
+    const guard = requireEndpoint(
       request,
       { method: "GET", path: requestPath(request) },
       "view"
     )
-    if ("response" in endpointGuard) return endpointGuard.response
+    if ("response" in guard) return guard.response
     return ok(summarizeTasks(tasks.all(), users.all()))
   }),
 
