@@ -613,6 +613,52 @@ export const en = {
       missing: "Missing",
       line: "{{part}}: {{state}}",
     },
+    edit: {
+      action: "Edit",
+      actionFor: "Edit {{page}}",
+      title: "Edit Page",
+      description:
+        "Update the Page's metadata and lifecycle. The slug is permanent.",
+      slugImmutable: "The slug is permanent after creation.",
+      saved: "Page updated",
+      status: {
+        label: "Status",
+      },
+      publish: {
+        action: "Publish",
+        success: "Page published",
+        componentMissing:
+          "This Page's component is not included in this build.",
+        manifestMissing: "This Page's manifest is not included in this build.",
+      },
+      unpublish: {
+        action: "Unpublish",
+        success: "Page unpublished",
+        systemPage:
+          "System Pages are always published and cannot be unpublished.",
+        currentHome:
+          "The current Home Page cannot be unpublished. Make another Page home first.",
+      },
+      home: {
+        label: "Home Page",
+        current: "This is the current Home Page.",
+        setAsHome: "Set as Home",
+        success: "Home Page updated",
+        hint: "Setting this Page as home unsets the previous Home Page.",
+        publishFirst: "Publish this Page before making it the Home Page.",
+      },
+      errors: {
+        forbidden: "You cannot edit this Page.",
+        system_page:
+          "System Pages are always published and cannot be unpublished.",
+        home_page:
+          "The current Home Page cannot be unpublished. Make another Page home first.",
+        page_not_published:
+          "A Page must be published before it can be the Home Page.",
+        not_found: "Page not found.",
+        invalid_page_update: "The Page update is invalid.",
+      },
+    },
   },
   validation: {
     required: "This field is required.",

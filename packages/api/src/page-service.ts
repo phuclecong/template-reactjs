@@ -101,6 +101,10 @@ export type CreatePageResult =
   | { ok: true; page: PageProjection }
   | { ok: false; status: number; code: string; message: string }
 
+export type UpdatePageResult =
+  | { ok: true; page: PageProjection }
+  | { ok: false; status: number; code: string; message: string }
+
 function findPage(pageId: PageId): PageEntity | undefined {
   return pages.findFirst((query) => query.where({ id: pageId }))
 }
@@ -708,4 +712,214 @@ export async function createPage(
   })
 
   return { ok: true, page: projectPage(created) }
+}
+
+/**
+ * Validates and applies a `PATCH /pages/{id}` partial update (ADR-0028).
+ *
+ * Metadata and lifecycle are the only mutable parts here: access settings stay
+ * on `PUT`, and the slug and category are immutable (a same-value round-trip is
+ * tolerated). Calling this function assumes the handler already authenticated
+ * the actor and checked that it administers the Page; `isHome` is tightened to
+ * Administrators only. Every rejection happens before any write, and a valid
+ * patch is applied in a single `pages.update`, so a failed request never
+ * mutates the stored record. Setting a new Home Page unsets the previous one
+ * first, so exactly one Page is home.
+ */
+export async function updatePage(
+  actor: UserEntity,
+  pageId: PageId,
+  raw: unknown
+): Promise<UpdatePageResult> {
+  const stored = findPage(pageId)
+  if (!stored) {
+    return {
+      ok: false,
+      status: 404,
+      code: "not_found",
+      message: "Page not found.",
+    }
+  }
+
+  const invalid = (message: string): UpdatePageResult => ({
+    ok: false,
+    status: 422,
+    code: "invalid_page_update",
+    message,
+  })
+
+  if (!isJsonObject(raw)) return invalid("A JSON object body is required.")
+  const body = raw
+
+  // Access settings are replaced atomically through PUT, never partially here.
+  for (const field of ["accessMode", "admins", "permissions"] as const) {
+    if (field in body) {
+      return invalid(`${field} cannot be changed through PATCH; use PUT.`)
+    }
+  }
+
+  // Identity and category are immutable after creation. A client that sends
+  // the current value back unchanged is tolerated.
+  if ("slug" in body && body.slug !== stored.id) {
+    return invalid("slug is immutable.")
+  }
+  if ("system" in body && body.system !== stored.system) {
+    return invalid("system is immutable.")
+  }
+
+  let title: LocalizedText | undefined
+  if (body.title !== undefined) {
+    const normalized = normalizeTitle(body.title)
+    if (!normalized.ok) return invalid(normalized.message)
+    title = normalized.value
+  }
+
+  let description: LocalizedDescription | null | undefined
+  if (body.description !== undefined) {
+    const normalized = normalizeDescription(body.description)
+    if (!normalized.ok) return invalid(normalized.message)
+    description = normalized.value
+  }
+
+  let icon: PageIconName | undefined
+  if (body.icon !== undefined) {
+    if (
+      typeof body.icon !== "string" ||
+      !(PAGE_ICON_NAMES as readonly string[]).includes(body.icon)
+    ) {
+      return invalid("icon must be one of the allowlisted icon names.")
+    }
+    icon = body.icon as PageIconName
+  }
+
+  let section: PageSection | null | undefined
+  if (body.section !== undefined) {
+    if (
+      body.section !== null &&
+      !(
+        typeof body.section === "string" &&
+        (PAGE_SECTIONS as readonly string[]).includes(body.section)
+      )
+    ) {
+      return invalid("section must be manage, preferences, or null.")
+    }
+    section = body.section as PageSection | null
+  }
+
+  let order: number | undefined
+  if (body.order !== undefined) {
+    const value = body.order
+    if (
+      typeof value !== "number" ||
+      !Number.isInteger(value) ||
+      value < PAGE_ORDER_MIN ||
+      value > PAGE_ORDER_MAX
+    ) {
+      return invalid(
+        `order must be an integer between ${PAGE_ORDER_MIN} and ${PAGE_ORDER_MAX}.`
+      )
+    }
+    order = value
+  }
+
+  let status: PageStatus | undefined
+  if (body.status !== undefined) {
+    if (body.status !== "draft" && body.status !== "published") {
+      return invalid("status must be draft or published.")
+    }
+    status = body.status
+  }
+
+  let isHome: boolean | undefined
+  if (body.isHome !== undefined) {
+    if (typeof body.isHome !== "boolean") {
+      return invalid("isHome must be a boolean.")
+    }
+    isHome = body.isHome
+  }
+
+  // Changing Home is always an Administrator act, even to the current value.
+  if (isHome !== undefined && !isActorAdministrator(actor)) {
+    return {
+      ok: false,
+      status: 403,
+      code: "forbidden",
+      message: "Only an Administrator can change the Home Page.",
+    }
+  }
+
+  const nextStatus = status ?? stored.status
+
+  if (status === "draft") {
+    if (stored.system) {
+      return {
+        ok: false,
+        status: 409,
+        code: "system_page",
+        message: "System Pages are always published and cannot be unpublished.",
+      }
+    }
+    if (stored.isHome) {
+      return {
+        ok: false,
+        status: 409,
+        code: "home_page",
+        message:
+          "The current Home Page cannot be unpublished; make another Page home first.",
+      }
+    }
+  }
+
+  if (isHome === false && stored.isHome) {
+    return {
+      ok: false,
+      status: 409,
+      code: "home_page",
+      message:
+        "The current Home Page cannot be cleared; make another Page home first.",
+    }
+  }
+  if (isHome === true && nextStatus !== "published") {
+    return {
+      ok: false,
+      status: 409,
+      code: "page_not_published",
+      message: "A Page must be published before it can be the Home Page.",
+    }
+  }
+
+  const now = new Date().toISOString()
+
+  // Setting a new home unsets the previous one in the same request, so
+  // exactly one Page is ever home.
+  if (isHome === true) {
+    for (const other of pages.all()) {
+      if (other.id === stored.id || !other.isHome) continue
+      await pages.update(other, {
+        data(draft) {
+          draft.isHome = false
+          draft.updatedAt = now
+          draft.updatedBy = actor.id
+        },
+        strict: true,
+      })
+    }
+  }
+
+  const updated = await pages.update(stored, {
+    data(draft) {
+      if (title !== undefined) draft.title = title
+      if (description !== undefined) draft.description = description
+      if (icon !== undefined) draft.icon = icon
+      if (section !== undefined) draft.section = section
+      if (order !== undefined) draft.order = order
+      if (status !== undefined) draft.status = status
+      if (isHome !== undefined) draft.isHome = isHome
+      draft.updatedAt = now
+      draft.updatedBy = actor.id
+    },
+    strict: true,
+  })
+
+  return { ok: true, page: projectPage(updated) }
 }

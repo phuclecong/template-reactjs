@@ -8,14 +8,7 @@ import {
 import type { components } from "@workspace/api/contract"
 import {
   isReservedSlug,
-  PAGE_DESCRIPTION_MAX,
-  PAGE_ICON_NAMES,
-  PAGE_ORDER_MAX,
-  PAGE_ORDER_MIN,
   PAGE_SLUG_PATTERN,
-  PAGE_TITLE_MAX,
-  type PageIconName,
-  type PageSection,
 } from "@workspace/api/page-definition"
 import {
   pageSubjectKey,
@@ -46,7 +39,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@workspace/ui/components/select"
-import { Textarea } from "@workspace/ui/components/textarea"
 import { XIcon } from "lucide-react"
 
 import {
@@ -54,7 +46,13 @@ import {
   type SubjectCandidate,
 } from "@/components/page-subject-picker"
 import { track } from "@/observability"
-import { PAGE_ICONS } from "@/pages/page-icons"
+import {
+  validatePageMetadata,
+  type PageMetadataFieldErrors,
+  type PageMetadataFieldName,
+  type PageMetadataValues,
+} from "@/pages/page-admin/components/page-metadata"
+import { PageMetadataFields } from "@/pages/page-admin/components/page-metadata-fields"
 import { usePageAccess } from "@/providers/page-access"
 import { apiUrl } from "@/utils/api-url"
 import { describeError, errorCode } from "@/utils/http-error"
@@ -73,17 +71,8 @@ type AdminDraft = {
 
 type PermissionDraft = AdminDraft & { level: PagePermissionLevel }
 
-type FieldName =
-  | "titleEn"
-  | "titleVi"
-  | "slug"
-  | "descriptionEn"
-  | "descriptionVi"
-  | "order"
-  | "icon"
-  | "accessSettings"
-
-type FieldErrors = Partial<Record<FieldName, string>>
+type FieldErrors = PageMetadataFieldErrors &
+  Partial<Record<"slug" | "accessSettings", string>>
 
 /**
  * Derives the initial slug from the English title: lowercase, every run of
@@ -111,34 +100,16 @@ type ValidationResult =
  * the user sees inline errors without a round trip.
  */
 function validateCreatePage(
-  values: {
-    titleEn: string
-    titleVi: string
+  values: PageMetadataValues & {
     slug: string
-    descriptionEn: string
-    descriptionVi: string
-    icon: PageIconName | ""
-    section: PageSection | "none"
-    order: string
     accessMode: PageAccessMode
     admins: AdminDraft[]
     permissions: PermissionDraft[]
   },
   t: ReturnType<typeof useTranslation>["t"]
 ): ValidationResult {
-  const errors: FieldErrors = {}
-
-  const titleEn = values.titleEn.trim()
-  if (titleEn.length === 0) {
-    errors.titleEn = t("pages.create.validation.titleRequired")
-  } else if (titleEn.length > PAGE_TITLE_MAX) {
-    errors.titleEn = t("pages.create.validation.titleTooLong")
-  }
-
-  const titleVi = values.titleVi.trim()
-  if (titleVi.length > PAGE_TITLE_MAX) {
-    errors.titleVi = t("pages.create.validation.titleTooLong")
-  }
+  const metadata = validatePageMetadata(values, t)
+  const errors: FieldErrors = metadata.ok ? {} : { ...metadata.errors }
 
   const slug = values.slug.trim()
   if (slug.length === 0) {
@@ -147,30 +118,6 @@ function validateCreatePage(
     errors.slug = t("pages.create.validation.slugInvalid")
   } else if (isReservedSlug(slug)) {
     errors.slug = t("pages.create.validation.slugReserved")
-  }
-
-  const descriptionEn = values.descriptionEn.trim()
-  const descriptionVi = values.descriptionVi.trim()
-  if (
-    descriptionEn.length > PAGE_DESCRIPTION_MAX ||
-    descriptionVi.length > PAGE_DESCRIPTION_MAX
-  ) {
-    errors.descriptionEn = t("pages.create.validation.descriptionTooLong")
-  }
-
-  const orderText = values.order.trim()
-  const order = Number(orderText)
-  if (
-    !/^\d+$/.test(orderText) ||
-    !Number.isInteger(order) ||
-    order < PAGE_ORDER_MIN ||
-    order > PAGE_ORDER_MAX
-  ) {
-    errors.order = t("pages.create.validation.orderInvalid")
-  }
-
-  if (values.icon === "") {
-    errors.icon = t("pages.create.validation.iconRequired")
   }
 
   // The pickers already prevent duplicates and admin/permission overlap; the
@@ -188,25 +135,14 @@ function validateCreatePage(
     permissionKeys.add(key)
   }
 
+  if (!metadata.ok) return { ok: false, errors }
   if (Object.keys(errors).length > 0) return { ok: false, errors }
-
-  const description =
-    descriptionEn === "" && descriptionVi === ""
-      ? null
-      : {
-          ...(descriptionEn === "" ? {} : { en: descriptionEn }),
-          ...(descriptionVi === "" ? {} : { vi: descriptionVi }),
-        }
 
   return {
     ok: true,
     payload: {
       slug,
-      title: { en: titleEn, ...(titleVi === "" ? {} : { vi: titleVi }) },
-      description,
-      icon: values.icon as PageIconName,
-      section: values.section === "none" ? null : values.section,
-      order,
+      ...metadata.metadata,
       accessMode: values.accessMode,
       // The Administrator Role is server-injected; it is not sent back.
       admins: values.admins
@@ -248,15 +184,17 @@ export function CreatePageDialog({
     )
   }, [pages])
 
-  const [titleEn, setTitleEn] = useState("")
-  const [titleVi, setTitleVi] = useState("")
+  const [metadata, setMetadata] = useState<PageMetadataValues>({
+    titleEn: "",
+    titleVi: "",
+    descriptionEn: "",
+    descriptionVi: "",
+    icon: "",
+    section: "none",
+    order: "0",
+  })
   const [slug, setSlug] = useState("")
   const [slugTouched, setSlugTouched] = useState(false)
-  const [descriptionEn, setDescriptionEn] = useState("")
-  const [descriptionVi, setDescriptionVi] = useState("")
-  const [icon, setIcon] = useState<PageIconName | "">("")
-  const [section, setSection] = useState<PageSection | "none">("none")
-  const [order, setOrder] = useState("0")
   const [accessMode, setAccessMode] = useState<PageAccessMode>("public")
   const [admins, setAdmins] = useState<AdminDraft[]>(() => [
     {
@@ -305,9 +243,12 @@ export function CreatePageDialog({
     )
   }, [subjectOptions, usedKeys])
 
-  const handleTitleChange = (value: string) => {
-    setTitleEn(value)
-    if (!slugTouched) setSlug(slugifyTitle(value))
+  const handleMetadataChange = (
+    field: PageMetadataFieldName,
+    value: string
+  ) => {
+    setMetadata((current) => ({ ...current, [field]: value }) as PageMetadataValues)
+    if (field === "titleEn" && !slugTouched) setSlug(slugifyTitle(value))
   }
 
   const handleSlugChange = (value: string) => {
@@ -377,14 +318,8 @@ export function CreatePageDialog({
     setFormError(null)
     const validation = validateCreatePage(
       {
-        titleEn,
-        titleVi,
+        ...metadata,
         slug,
-        descriptionEn,
-        descriptionVi,
-        icon,
-        section,
-        order,
         accessMode,
         admins,
         permissions,
@@ -461,34 +396,13 @@ export function CreatePageDialog({
             </p>
           ) : null}
 
-          <Field data-invalid={Boolean(errors.titleEn)}>
-            <FieldLabel htmlFor={`${fieldId}-title-en`}>
-              {t("pages.create.titleEn")}
-            </FieldLabel>
-            <Input
-              id={`${fieldId}-title-en`}
-              autoFocus
-              value={titleEn}
-              onChange={(event) => handleTitleChange(event.target.value)}
-              disabled={isSaving}
-              aria-invalid={Boolean(errors.titleEn)}
-            />
-            <FieldError errors={[{ message: errors.titleEn }]} />
-          </Field>
-
-          <Field data-invalid={Boolean(errors.titleVi)}>
-            <FieldLabel htmlFor={`${fieldId}-title-vi`}>
-              {t("pages.create.titleVi")}
-            </FieldLabel>
-            <Input
-              id={`${fieldId}-title-vi`}
-              value={titleVi}
-              onChange={(event) => setTitleVi(event.target.value)}
-              disabled={isSaving}
-              aria-invalid={Boolean(errors.titleVi)}
-            />
-            <FieldError errors={[{ message: errors.titleVi }]} />
-          </Field>
+          <PageMetadataFields
+            fieldId={fieldId}
+            values={metadata}
+            errors={errors}
+            disabled={isSaving}
+            onChange={handleMetadataChange}
+          />
 
           <Field data-invalid={Boolean(errors.slug)}>
             <FieldLabel htmlFor={`${fieldId}-slug`}>
@@ -510,113 +424,6 @@ export function CreatePageDialog({
             </p>
             <FieldError errors={[{ message: errors.slug }]} />
           </Field>
-
-          <Field data-invalid={Boolean(errors.descriptionEn)}>
-            <FieldLabel htmlFor={`${fieldId}-description-en`}>
-              {t("pages.create.descriptionEn")}
-            </FieldLabel>
-            <Textarea
-              id={`${fieldId}-description-en`}
-              rows={2}
-              value={descriptionEn}
-              onChange={(event) => setDescriptionEn(event.target.value)}
-              disabled={isSaving}
-              aria-invalid={Boolean(errors.descriptionEn)}
-            />
-            <FieldError errors={[{ message: errors.descriptionEn }]} />
-          </Field>
-
-          <Field data-invalid={Boolean(errors.descriptionEn)}>
-            <FieldLabel htmlFor={`${fieldId}-description-vi`}>
-              {t("pages.create.descriptionVi")}
-            </FieldLabel>
-            <Textarea
-              id={`${fieldId}-description-vi`}
-              rows={2}
-              value={descriptionVi}
-              onChange={(event) => setDescriptionVi(event.target.value)}
-              disabled={isSaving}
-              aria-invalid={Boolean(errors.descriptionEn)}
-            />
-            <FieldError errors={[{ message: errors.descriptionEn }]} />
-          </Field>
-
-          <Field data-invalid={Boolean(errors.icon)}>
-            <FieldLabel>{t("pages.create.icon")}</FieldLabel>
-            <div
-              role="group"
-              aria-label={t("pages.create.icon")}
-              className="grid grid-cols-7 gap-2"
-            >
-              {PAGE_ICON_NAMES.map((name) => {
-                const Icon = PAGE_ICONS[name]
-                const selected = icon === name
-                return (
-                  <Button
-                    key={name}
-                    type="button"
-                    variant={selected ? "default" : "outline"}
-                    size="icon"
-                    aria-label={name}
-                    aria-pressed={selected}
-                    onClick={() => setIcon(name)}
-                    disabled={isSaving}
-                  >
-                    <Icon />
-                  </Button>
-                )
-              })}
-            </div>
-            <FieldError errors={[{ message: errors.icon }]} />
-          </Field>
-
-          <div className="grid grid-cols-2 gap-4">
-            <Field>
-              <FieldLabel htmlFor={`${fieldId}-section`}>
-                {t("pages.create.section")}
-              </FieldLabel>
-              <Select
-                value={section}
-                onValueChange={(value) => {
-                  if (value === "none" || value === "manage" || value === "preferences") {
-                    setSection(value)
-                  }
-                }}
-              >
-                <SelectTrigger id={`${fieldId}-section`} className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">
-                    {t("pages.create.sectionNone")}
-                  </SelectItem>
-                  <SelectItem value="manage">
-                    {t("pages.create.sectionManage")}
-                  </SelectItem>
-                  <SelectItem value="preferences">
-                    {t("pages.create.sectionPreferences")}
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </Field>
-
-            <Field data-invalid={Boolean(errors.order)}>
-              <FieldLabel htmlFor={`${fieldId}-order`}>
-                {t("pages.create.order")}
-              </FieldLabel>
-              <Input
-                id={`${fieldId}-order`}
-                type="number"
-                min={PAGE_ORDER_MIN}
-                max={PAGE_ORDER_MAX}
-                value={order}
-                onChange={(event) => setOrder(event.target.value)}
-                disabled={isSaving}
-                aria-invalid={Boolean(errors.order)}
-              />
-              <FieldError errors={[{ message: errors.order }]} />
-            </Field>
-          </div>
 
           <Field>
             <FieldLabel htmlFor={`${fieldId}-access-mode`}>

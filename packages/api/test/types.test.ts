@@ -208,4 +208,26 @@ describe("generated client types", () => {
     expectTypeOf<PageCreateRequest>().not.toHaveProperty("isHome")
     expectTypeOf<CreatePage>().toHaveProperty("responses")
   })
+
+  it("matches the contract for updating a Page", () => {
+    type PageUpdateRequest = components["schemas"]["PageUpdateRequest"]
+    type UpdatePage = operations["updatePage"]
+
+    expectTypeOf<PageUpdateRequest>().toMatchTypeOf<{
+      title?: { en: string; vi?: string }
+      description?: { en?: string; vi?: string } | null
+      icon?: components["schemas"]["PageIcon"]
+      section?: "manage" | "preferences" | null
+      order?: number
+      status?: "draft" | "published"
+      isHome?: boolean
+    }>()
+    // Access settings, identity, and category are not part of PATCH.
+    expectTypeOf<PageUpdateRequest>().not.toHaveProperty("accessMode")
+    expectTypeOf<PageUpdateRequest>().not.toHaveProperty("admins")
+    expectTypeOf<PageUpdateRequest>().not.toHaveProperty("permissions")
+    expectTypeOf<PageUpdateRequest>().not.toHaveProperty("slug")
+    expectTypeOf<PageUpdateRequest>().not.toHaveProperty("system")
+    expectTypeOf<UpdatePage>().toHaveProperty("responses")
+  })
 })

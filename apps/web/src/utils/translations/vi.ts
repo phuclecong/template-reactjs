@@ -614,6 +614,51 @@ export const vi: Translation = {
       missing: "Thiếu",
       line: "{{part}}: {{state}}",
     },
+    edit: {
+      action: "Chỉnh sửa",
+      actionFor: "Chỉnh sửa {{page}}",
+      title: "Chỉnh sửa trang",
+      description:
+        "Cập nhật thông tin và vòng đời của trang. Đường dẫn là cố định.",
+      slugImmutable: "Đường dẫn là cố định sau khi tạo.",
+      saved: "Đã cập nhật trang",
+      status: {
+        label: "Trạng thái",
+      },
+      publish: {
+        action: "Xuất bản",
+        success: "Đã xuất bản trang",
+        componentMissing: "Thành phần của trang này không có trong bản dựng này.",
+        manifestMissing: "Bản kê khai của trang này không có trong bản dựng này.",
+      },
+      unpublish: {
+        action: "Ngừng xuất bản",
+        success: "Đã ngừng xuất bản trang",
+        systemPage:
+          "Trang hệ thống luôn được xuất bản và không thể ngừng xuất bản.",
+        currentHome:
+          "Không thể ngừng xuất bản Trang chủ hiện tại. Hãy đặt một trang khác làm trang chủ trước.",
+      },
+      home: {
+        label: "Trang chủ",
+        current: "Đây là Trang chủ hiện tại.",
+        setAsHome: "Đặt làm Trang chủ",
+        success: "Đã cập nhật Trang chủ",
+        hint: "Đặt trang này làm trang chủ sẽ bỏ Trang chủ trước đó.",
+        publishFirst: "Hãy xuất bản trang này trước khi đặt làm Trang chủ.",
+      },
+      errors: {
+        forbidden: "Bạn không thể chỉnh sửa trang này.",
+        system_page:
+          "Trang hệ thống luôn được xuất bản và không thể ngừng xuất bản.",
+        home_page:
+          "Không thể ngừng xuất bản Trang chủ hiện tại. Hãy đặt một trang khác làm trang chủ trước.",
+        page_not_published:
+          "Trang phải được xuất bản trước khi có thể làm Trang chủ.",
+        not_found: "Không tìm thấy trang.",
+        invalid_page_update: "Cập nhật trang không hợp lệ.",
+      },
+    },
   },
   validation: {
     required: "Trường này là bắt buộc.",

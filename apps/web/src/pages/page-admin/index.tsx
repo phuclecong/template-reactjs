@@ -15,6 +15,7 @@ import {
 import { AccessSettingsDialog } from "@/components/access-settings-dialog"
 import { PagesPageSkeleton } from "@/components/page-skeletons"
 import { CreatePageDialog } from "@/pages/page-admin/components/create-page-dialog"
+import { EditPageDialog } from "@/pages/page-admin/components/edit-page-dialog"
 import { hasPageComponent, hasPageManifest } from "@/pages/page-components"
 import { usePageAccess } from "@/providers/page-access"
 
@@ -34,6 +35,7 @@ export function PagesView() {
   const { pages, isAdministrator, isLoading } = usePageAccess()
   const language = i18n.resolvedLanguage ?? i18n.language
   const [adminPageId, setAdminPageId] = useState<PageId | null>(null)
+  const [editPageId, setEditPageId] = useState<PageId | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
 
   if (isLoading || !pages) return <PagesPageSkeleton />
@@ -41,6 +43,9 @@ export function PagesView() {
   const visiblePages = isAdministrator
     ? pages
     : pages.filter((page) => page.access.administer)
+  const editingPage = editPageId
+    ? (pages.find((page) => page.id === editPageId) ?? null)
+    : null
 
   return (
     <main className="flex flex-col gap-6 p-6">
@@ -130,17 +135,30 @@ export function PagesView() {
                 </TableCell>
                 <TableCell>
                   {summary.access.administer ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      aria-label={t("pages.manageAccess", {
-                        page: title,
-                      })}
-                      onClick={() => setAdminPageId(summary.id)}
-                    >
-                      {t("pages.manage")}
-                    </Button>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        aria-label={t("pages.edit.actionFor", {
+                          page: title,
+                        })}
+                        onClick={() => setEditPageId(summary.id)}
+                      >
+                        {t("pages.edit.action")}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        aria-label={t("pages.manageAccess", {
+                          page: title,
+                        })}
+                        onClick={() => setAdminPageId(summary.id)}
+                      >
+                        {t("pages.manage")}
+                      </Button>
+                    </div>
                   ) : null}
                 </TableCell>
               </TableRow>
@@ -153,6 +171,13 @@ export function PagesView() {
           key={adminPageId}
           pageId={adminPageId}
           onClose={() => setAdminPageId(null)}
+        />
+      ) : null}
+      {editingPage ? (
+        <EditPageDialog
+          key={editingPage.id}
+          page={editingPage}
+          onClose={() => setEditPageId(null)}
         />
       ) : null}
       {createOpen ? (

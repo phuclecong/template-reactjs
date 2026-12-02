@@ -37,6 +37,7 @@ import {
   removeSubjectFromAllPages,
   replacePageSettings,
   solePageAdminPages,
+  updatePage,
 } from "./page-service"
 import { isPageSlug, type PageId } from "./page-definition"
 import {
@@ -1793,6 +1794,25 @@ export const dataHandlers = [
       return fail("forbidden", "You cannot administer this Page.", 403)
     }
     return ok(page)
+  }),
+
+  http.patch("*/api/pages/:id", async ({ request, params }) => {
+    const actor = getAuthUser(request)
+    if (!actor) return fail("unauthorized", "Authentication required.", 401)
+    const id = pathParam(params.id)
+    if (!isPageId(id)) return fail("not_found", "Page not found.", 404)
+    // Existence precedes authorization so an unknown slug is 404, not 403.
+    if (!getPageProjection(id)) {
+      return fail("not_found", "Page not found.", 404)
+    }
+    // Administrators and that Page's Page admins may update metadata/status.
+    if (!pageAccessOf(actor)(id).administer) {
+      return fail("forbidden", "You cannot administer this Page.", 403)
+    }
+    const body = await readJson(request)
+    const result = await updatePage(actor, id, body)
+    if (!result.ok) return fail(result.code, result.message, result.status)
+    return ok(result.page)
   }),
 
   http.put("*/api/pages/:id", async ({ request, params }) => {
