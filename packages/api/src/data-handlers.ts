@@ -30,6 +30,7 @@ import {
   requireEndpoint,
 } from "./page-endpoint-access"
 import {
+  createPage,
   getPageProjection,
   listPagesForActor,
   pageAccessOf,
@@ -1756,6 +1757,24 @@ export const dataHandlers = [
   }),
 
   // ---- pages ----
+  http.post("*/api/pages", async ({ request }) => {
+    const actor = getAuthUser(request)
+    if (!actor) return fail("unauthorized", "Authentication required.", 401)
+    // Creation is an administrative act: it checks the actor's Roles, not Page
+    // access, so a delegated Page admin cannot create Pages (ADR-0028).
+    if (!isAdministrator(actor)) {
+      return fail(
+        "forbidden",
+        "Only an Administrator can create a Page.",
+        403
+      )
+    }
+    const body = await readJson(request)
+    const result = await createPage(actor, body)
+    if (!result.ok) return fail(result.code, result.message, result.status)
+    return ok(result.page, 201)
+  }),
+
   http.get("*/api/pages", ({ request }) => {
     const actor = getAuthUser(request)
     if (!actor) return fail("unauthorized", "Authentication required.", 401)

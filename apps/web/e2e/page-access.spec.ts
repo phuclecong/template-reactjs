@@ -441,6 +441,109 @@ test("an Administrator sees every Page and its implementation state in the Pages
   await expect(dialog).toBeHidden()
 })
 
+test("an Administrator creates a Draft Page and previews the not-implemented surface", async ({
+  page,
+}) => {
+  const messages: ConsoleMessage[] = []
+  page.on("console", (message) => messages.push(message))
+
+  await login(page, "admin@example.com", "adminpass")
+  await page.getByRole("link", { name: "Pages" }).click()
+  await expect(page).toHaveURL(/\/pages$/)
+
+  await page.getByRole("button", { name: "New Page" }).click()
+  const dialog = page.getByRole("dialog")
+  await expect(
+    dialog.getByRole("heading", { name: "Create Page" })
+  ).toBeVisible()
+
+  // The slug is derived from the English title until the user edits it.
+  await dialog.getByLabel("English title").fill("Example")
+  await expect(dialog.getByLabel("Slug")).toHaveValue("example")
+  await dialog.getByRole("button", { name: "file-text" }).click()
+  await dialog.getByRole("button", { name: "Create Page" }).click()
+
+  await expect(page.getByText("Page created")).toBeVisible()
+  await expect(dialog).toBeHidden()
+
+  // The new Draft appears in the Administrator's table immediately.
+  const table = page.getByRole("table")
+  const row = table.getByRole("row", { name: /Example/ })
+  await expect(row).toBeVisible()
+  await expect(row.getByText("Draft")).toBeVisible()
+
+  // It never appears in navigation.
+  await expect(page.getByRole("link", { name: "Example" })).toHaveCount(0)
+
+  // Direct URL preview: the definition exists, but this build ships no
+  // component or manifest for `example`, so the in-shell not-implemented
+  // surface renders rather than No-access.
+  await navigateClientSide(page, "/example")
+  await expect(page).toHaveURL(/\/example$/)
+  await expect(
+    page.getByRole("heading", { name: "Not implemented yet" })
+  ).toBeVisible()
+  await expect(page.getByText(/not included in this build/)).toBeVisible()
+
+  // The Business event carries only the Page id (ids and enums only).
+  await expect
+    .poll(
+      async () => (await findConsoleEvent(messages, "page.created"))?.data
+    )
+    .toEqual({ pageId: "example" })
+})
+
+test("a regular User gets the in-shell No-access page for a draft created by an Administrator", async ({
+  page,
+}) => {
+  // Sign in as the regular User first: Page changes are not persisted, so the
+  // draft is created through the mock API inside this same document.
+  await login(page, "member@example.com", "memberpass")
+  await waitForAccessSnapshot(page)
+
+  const token = await administratorAccessToken(page)
+  await page.evaluate(
+    async ({ bearer }) => {
+      const response = await fetch("/api/pages", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${bearer}`,
+        },
+        body: JSON.stringify({
+          slug: "example",
+          title: { en: "Example" },
+          description: null,
+          icon: "file-text",
+          section: null,
+          order: 0,
+          accessMode: "public",
+          admins: [],
+          permissions: [],
+        }),
+      })
+      if (!response.ok) {
+        throw new Error(`Failed to create the Page: ${response.status}`)
+      }
+    },
+    { bearer: token }
+  )
+
+  // Page changes are not Live events; this refetches the shared snapshot
+  // without reloading the document (which would reseed the mock).
+  await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")))
+  await expect(page.getByRole("link", { name: "Example" })).toHaveCount(0)
+
+  await navigateClientSide(page, "/example")
+  await expect(page).toHaveURL(/\/example$/)
+  await expect(
+    page.getByRole("heading", { name: "Access denied" })
+  ).toBeVisible()
+  await expect(
+    page.getByText("You don't have access to this page.")
+  ).toBeVisible()
+})
+
 test("a Page admin reaches /pages and sees only the Pages they administer", async ({
   page,
 }) => {

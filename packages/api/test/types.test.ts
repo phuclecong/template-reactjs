@@ -182,4 +182,30 @@ describe("generated client types", () => {
       Page | null | undefined
     >()
   })
+
+  it("matches the contract for creating a Page", () => {
+    type PageCreateRequest = components["schemas"]["PageCreateRequest"]
+    type CreatePage = operations["createPage"]
+
+    expectTypeOf<PageCreateRequest>().toMatchTypeOf<{
+      slug: string
+      title: { en: string; vi?: string }
+      description?: { en?: string; vi?: string } | null
+      icon: components["schemas"]["PageIcon"]
+      section: "manage" | "preferences" | null
+      order: number
+      accessMode: "public" | "private"
+      admins: Array<{ type: "user" | "role"; id: string }>
+      permissions: Array<{
+        type: "user" | "role"
+        id: string
+        level: "view" | "edit"
+      }>
+    }>()
+    // Status, category, and Home membership are server-owned.
+    expectTypeOf<PageCreateRequest>().not.toHaveProperty("status")
+    expectTypeOf<PageCreateRequest>().not.toHaveProperty("system")
+    expectTypeOf<PageCreateRequest>().not.toHaveProperty("isHome")
+    expectTypeOf<CreatePage>().toHaveProperty("responses")
+  })
 })

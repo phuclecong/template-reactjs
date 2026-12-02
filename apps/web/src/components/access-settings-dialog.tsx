@@ -28,14 +28,16 @@ import { Field, FieldLabel } from "@workspace/ui/components/field"
 import {
   Select,
   SelectContent,
-  SelectGroup,
   SelectItem,
-  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@workspace/ui/components/select"
 import { XIcon } from "lucide-react"
 
+import {
+  PageSubjectPicker,
+  type SubjectCandidate,
+} from "@/components/page-subject-picker"
 import { track } from "@/observability"
 import { usePageAccess } from "@/providers/page-access"
 import { apiUrl } from "@/utils/api-url"
@@ -58,12 +60,6 @@ type AdminDraft = {
   status?: "active" | "inactive"
 }
 
-type SubjectCandidate = {
-  type: PageSubjectType
-  id: string
-  name: string
-}
-
 /** The seeded Administrator Role entry is the immutable owner of the Page. */
 function isAdministratorRoleEntry(admin: AdminDraft): boolean {
   return admin.type === "role" && admin.id === ADMIN_ROLE_ID
@@ -83,81 +79,6 @@ function translateAccessSettingsError(
     return t("accessSettings.errors.forbidden")
   }
   return t("accessSettings.saveFailed")
-}
-
-/**
- * The grouped User/Role subject picker shared by the "add Page admin" and
- * "add permission" controls. It emits the parsed `{ type, id, name }` candidate
- * instead of the `"type:id"` string, so the string is parsed in one place.
- */
-function SubjectPicker({
-  candidates,
-  value,
-  onSelect,
-  ariaLabel,
-}: {
-  candidates: SubjectCandidate[]
-  value: SubjectCandidate | null
-  onSelect: (subject: SubjectCandidate) => void
-  ariaLabel: string
-}) {
-  const { t } = useTranslation()
-  const byKey = useMemo(
-    () =>
-      new Map(
-        candidates.map((candidate) => [
-          pageSubjectKey(candidate.type, candidate.id),
-          candidate,
-        ])
-      ),
-    [candidates]
-  )
-
-  return (
-    <Select
-      value={value ? pageSubjectKey(value.type, value.id) : ""}
-      onValueChange={(selected) => {
-        const candidate = byKey.get(selected ?? "")
-        if (candidate) onSelect(candidate)
-      }}
-    >
-      <SelectTrigger
-        size="sm"
-        className="min-w-0 flex-1"
-        aria-label={ariaLabel}
-      >
-        <SelectValue placeholder={t("accessSettings.subject")} />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectGroup>
-          <SelectLabel>{t("accessSettings.users")}</SelectLabel>
-          {candidates
-            .filter((candidate) => candidate.type === "user")
-            .map((candidate) => (
-              <SelectItem
-                key={pageSubjectKey(candidate.type, candidate.id)}
-                value={pageSubjectKey(candidate.type, candidate.id)}
-              >
-                {candidate.name}
-              </SelectItem>
-            ))}
-        </SelectGroup>
-        <SelectGroup>
-          <SelectLabel>{t("accessSettings.roles")}</SelectLabel>
-          {candidates
-            .filter((candidate) => candidate.type === "role")
-            .map((candidate) => (
-              <SelectItem
-                key={pageSubjectKey(candidate.type, candidate.id)}
-                value={pageSubjectKey(candidate.type, candidate.id)}
-              >
-                {candidate.name}
-              </SelectItem>
-            ))}
-        </SelectGroup>
-      </SelectContent>
-    </Select>
-  )
 }
 
 /**
@@ -398,7 +319,7 @@ function AccessSettingsForm({ page, onClose }: { page: Page; onClose: () => void
             ))}
           </ul>
           <div className="flex items-center gap-2">
-            <SubjectPicker
+            <PageSubjectPicker
               candidates={subjectCandidates}
               value={newAdminSubject}
               onSelect={(subject) => setNewAdminSubject(subject)}
@@ -476,7 +397,7 @@ function AccessSettingsForm({ page, onClose }: { page: Page; onClose: () => void
             )}
 
             <div className="flex items-center gap-2">
-              <SubjectPicker
+              <PageSubjectPicker
                 candidates={subjectCandidates}
                 value={newSubject}
                 onSelect={(subject) => setNewSubject(subject)}

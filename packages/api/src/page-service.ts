@@ -18,12 +18,20 @@ import {
   type PageSubjectRef,
   type PageSubjectType,
 } from "./page-access"
-import type {
-  LocalizedDescription,
-  LocalizedText,
-  PageIconName,
-  PageSection,
-  PageStatus,
+import {
+  isPageSlug,
+  isReservedSlug,
+  PAGE_DESCRIPTION_MAX,
+  PAGE_ICON_NAMES,
+  PAGE_ORDER_MAX,
+  PAGE_ORDER_MIN,
+  PAGE_SECTIONS,
+  PAGE_TITLE_MAX,
+  type LocalizedDescription,
+  type LocalizedText,
+  type PageIconName,
+  type PageSection,
+  type PageStatus,
 } from "./page-definition"
 import { ADMIN_ROLE_ID, isAdministratorRoles } from "./policy"
 import type { RoleStatus } from "./schemas"
@@ -86,6 +94,10 @@ export interface PageSummaryProjection extends PageDefinitionProjection {
 }
 
 export type ReplacePageResult =
+  | { ok: true; page: PageProjection }
+  | { ok: false; status: number; code: string; message: string }
+
+export type CreatePageResult =
   | { ok: true; page: PageProjection }
   | { ok: false; status: number; code: string; message: string }
 
@@ -313,7 +325,8 @@ function isPagePermissionLevel(value: unknown): value is PagePermissionLevel {
  */
 function validateSubjectEntry(
   raw: unknown,
-  storedKeys: ReadonlySet<string>
+  storedKeys: ReadonlySet<string>,
+  options: { allowAdministratorRole?: boolean } = {}
 ):
   | { ok: true; subject: PageSubjectRef }
   | { ok: false; message: string } {
@@ -347,7 +360,10 @@ function validateSubjectEntry(
     return { ok: false, message: `Unknown role subject ${subject.id}.` }
   }
   if (role.id === ADMIN_ROLE_ID) {
-    if (!storedKeys.has(pageSubjectKey(subject.type, subject.id))) {
+    if (
+      !options.allowAdministratorRole &&
+      !storedKeys.has(pageSubjectKey(subject.type, subject.id))
+    ) {
       return {
         ok: false,
         message: "The Administrator Role cannot be a Page subject.",
@@ -470,4 +486,226 @@ export async function replacePageSettings(
   })
 
   return { ok: true, page: projectPage(updated) }
+}
+
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+type Normalized<T> = { ok: true; value: T } | { ok: false; message: string }
+
+/** Trims and bounds a required English title plus an optional Vietnamese one. */
+function normalizeTitle(raw: unknown): Normalized<LocalizedText> {
+  if (!isJsonObject(raw)) {
+    return { ok: false, message: "title must be an object." }
+  }
+  if (typeof raw.en !== "string") {
+    return { ok: false, message: "title.en is required." }
+  }
+  const en = raw.en.trim()
+  if (en.length < 1 || en.length > PAGE_TITLE_MAX) {
+    return {
+      ok: false,
+      message: `title.en must be 1-${PAGE_TITLE_MAX} characters after trimming.`,
+    }
+  }
+  const title: LocalizedText = { en }
+  if (raw.vi !== undefined && raw.vi !== null) {
+    if (typeof raw.vi !== "string") {
+      return { ok: false, message: "title.vi must be a string." }
+    }
+    const vi = raw.vi.trim()
+    if (vi.length > PAGE_TITLE_MAX) {
+      return {
+        ok: false,
+        message: `title.vi must be at most ${PAGE_TITLE_MAX} characters.`,
+      }
+    }
+    if (vi !== "") title.vi = vi
+  }
+  return { ok: true, value: title }
+}
+
+/**
+ * Normalizes an optional localized description: absent and empty locales are
+ * dropped, and a description with no locale becomes null.
+ */
+function normalizeDescription(
+  raw: unknown
+): Normalized<LocalizedDescription | null> {
+  if (raw === undefined || raw === null) return { ok: true, value: null }
+  if (!isJsonObject(raw)) {
+    return { ok: false, message: "description must be an object or null." }
+  }
+  const description: LocalizedDescription = {}
+  for (const locale of ["en", "vi"] as const) {
+    const value = raw[locale]
+    if (value === undefined || value === null) continue
+    if (typeof value !== "string") {
+      return { ok: false, message: "A description locale must be a string." }
+    }
+    const trimmed = value.trim()
+    if (trimmed.length > PAGE_DESCRIPTION_MAX) {
+      return {
+        ok: false,
+        message: `description.${locale} must be at most ${PAGE_DESCRIPTION_MAX} characters.`,
+      }
+    }
+    if (trimmed !== "") description[locale] = trimmed
+  }
+  return {
+    ok: true,
+    value: Object.keys(description).length > 0 ? description : null,
+  }
+}
+
+/**
+ * Validates a `POST /pages` body and, when valid, creates a Draft Custom Page
+ * (ADR-0028). The slug is the immutable id; `status`, `system`, and `isHome` are
+ * server-owned. The Administrator Role is always stored first as a locked Page
+ * admin: a submitted duplicate is deduplicated, and it may not be a permission.
+ * Validation runs in a fixed order, and a failed request never writes.
+ */
+export async function createPage(
+  actor: UserEntity,
+  raw: unknown
+): Promise<CreatePageResult> {
+  const invalid = (message: string): CreatePageResult => ({
+    ok: false,
+    status: 422,
+    code: "invalid_page",
+    message,
+  })
+
+  if (!isJsonObject(raw)) return invalid("A JSON object body is required.")
+  const body = raw
+
+  // Slug: shape, then reservation, then uniqueness.
+  if (typeof body.slug !== "string" || !isPageSlug(body.slug)) {
+    return invalid("slug must be lowercase kebab-case.")
+  }
+  if (isReservedSlug(body.slug)) return invalid("slug is reserved.")
+  if (findPage(body.slug)) {
+    return {
+      ok: false,
+      status: 409,
+      code: "duplicate_slug",
+      message: "A Page with this slug already exists.",
+    }
+  }
+  const slug = body.slug
+
+  const title = normalizeTitle(body.title)
+  if (!title.ok) return invalid(title.message)
+
+  const description = normalizeDescription(body.description)
+  if (!description.ok) return invalid(description.message)
+
+  if (
+    typeof body.icon !== "string" ||
+    !(PAGE_ICON_NAMES as readonly string[]).includes(body.icon)
+  ) {
+    return invalid("icon must be one of the allowlisted icon names.")
+  }
+  const icon = body.icon as PageIconName
+
+  const section = body.section
+  if (
+    section !== null &&
+    !(
+      typeof section === "string" &&
+      (PAGE_SECTIONS as readonly string[]).includes(section)
+    )
+  ) {
+    return invalid("section must be manage, preferences, or null.")
+  }
+  const normalizedSection = section as PageSection | null
+
+  const order = body.order
+  if (
+    typeof order !== "number" ||
+    !Number.isInteger(order) ||
+    order < PAGE_ORDER_MIN ||
+    order > PAGE_ORDER_MAX
+  ) {
+    return invalid(
+      `order must be an integer between ${PAGE_ORDER_MIN} and ${PAGE_ORDER_MAX}.`
+    )
+  }
+
+  if (!isPageAccessMode(body.accessMode)) {
+    return invalid("accessMode must be public or private.")
+  }
+  const accessMode = body.accessMode
+
+  if (!Array.isArray(body.admins)) return invalid("admins must be an array.")
+  if (!Array.isArray(body.permissions)) {
+    return invalid("permissions must be an array.")
+  }
+
+  // The Administrator Role is a locked Page admin on every Page, so it is
+  // injected first and may not be omitted from storage even when the submitted
+  // admins list is empty.
+  const injectedAdminKey = pageSubjectKey("role", ADMIN_ROLE_ID)
+  const adminKeys = new Set<string>([injectedAdminKey])
+  const admins: PageSubjectRef[] = [{ type: "role", id: ADMIN_ROLE_ID }]
+  const noStoredKeys = new Set<string>()
+  for (const entry of body.admins as unknown[]) {
+    const result = validateSubjectEntry(entry, noStoredKeys, {
+      allowAdministratorRole: true,
+    })
+    if (!result.ok) return invalid(result.message)
+    const key = pageSubjectKey(result.subject.type, result.subject.id)
+    // Submitting the injected Administrator Role is tolerated, not duplicated.
+    if (key === injectedAdminKey) continue
+    if (adminKeys.has(key)) {
+      return invalid("A subject cannot appear twice in the admins list.")
+    }
+    adminKeys.add(key)
+    admins.push(result.subject)
+  }
+
+  const permissionKeys = new Set<string>()
+  const permissions: PagePermissionRef[] = []
+  for (const entry of body.permissions as unknown[]) {
+    if (!isJsonObject(entry)) {
+      return invalid("A permission must be an object.")
+    }
+    if (!isPagePermissionLevel(entry.level)) {
+      return invalid("A permission level must be view or edit.")
+    }
+    const result = validateSubjectEntry(entry, noStoredKeys)
+    if (!result.ok) return invalid(result.message)
+    const key = pageSubjectKey(result.subject.type, result.subject.id)
+    if (permissionKeys.has(key)) {
+      return invalid("A subject cannot appear twice in the permissions list.")
+    }
+    if (adminKeys.has(key)) {
+      return invalid("A Page admin cannot also be a permission holder.")
+    }
+    permissionKeys.add(key)
+    permissions.push({ ...result.subject, level: entry.level })
+  }
+
+  const now = new Date().toISOString()
+  const created = await pages.create({
+    id: slug,
+    system: false,
+    status: "draft",
+    title: title.value,
+    description: description.value,
+    icon,
+    section: normalizedSection,
+    order,
+    isHome: false,
+    accessMode,
+    admins,
+    permissions,
+    createdAt: now,
+    updatedAt: now,
+    createdBy: actor.id,
+    updatedBy: actor.id,
+  })
+
+  return { ok: true, page: projectPage(created) }
 }
