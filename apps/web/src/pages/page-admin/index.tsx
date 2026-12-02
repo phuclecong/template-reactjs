@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import type { PageId } from "@workspace/api/page-access"
+import { resolveLocalizedText } from "@workspace/api/page-definition"
 import { Button } from "@workspace/ui/components/button"
 import {
   Table,
@@ -13,19 +14,20 @@ import {
 
 import { AccessSettingsDialog } from "@/components/access-settings-dialog"
 import { PagesPageSkeleton } from "@/components/page-skeletons"
-import { pageById } from "@/pages/registry"
 import { usePageAccess } from "@/providers/page-access"
 
 /**
  * The central Pages administration table (ADR-0027). Administrator-only and
  * ungoverned: it reads the shared `GET /pages` snapshot, where an Administrator
- * receives the full settings for all five Pages. Five fixed rows, no search,
- * filter, or pagination; the row action opens the shared Access settings dialog
- * with an accessible name that identifies the Page.
+ * receives every Page with the settings they administer. No search, filter, or
+ * pagination; the row action opens the shared Access settings dialog with an
+ * accessible name that identifies the Page. Tickets #152/#159 rewrite the rest
+ * of the table; its titles already render from the definition.
  */
 export function PagesView() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const { pages, isLoading } = usePageAccess()
+  const language = i18n.resolvedLanguage ?? i18n.language
   const [adminPageId, setAdminPageId] = useState<PageId | null>(null)
 
   if (isLoading || !pages) return <PagesPageSkeleton />
@@ -47,17 +49,15 @@ export function PagesView() {
         </TableHeader>
         <TableBody>
           {pages.map((summary) => {
-            const page = pageById(summary.id)
+            const title = resolveLocalizedText(summary.title, language)
             const settings = summary.settings
             const admins = settings?.admins ?? []
             const permissions = settings?.permissions ?? []
             return (
               <TableRow key={summary.id}>
-                <TableCell>{t(page.labelKey)}</TableCell>
+                <TableCell>{title}</TableCell>
                 <TableCell>
-                  {settings
-                    ? t(`accessSettings.${settings.accessMode}`)
-                    : "—"}
+                  {settings ? t(`accessSettings.${settings.accessMode}`) : "—"}
                 </TableCell>
                 <TableCell>
                   {admins.length > 0
@@ -84,7 +84,7 @@ export function PagesView() {
                     variant="outline"
                     size="sm"
                     aria-label={t("pages.manageAccess", {
-                      page: t(page.labelKey),
+                      page: title,
                     })}
                     onClick={() => setAdminPageId(summary.id)}
                   >

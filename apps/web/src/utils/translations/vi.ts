@@ -26,11 +26,6 @@ export const vi: Translation = {
     signOut: "Đăng xuất",
     toggleSidebar: "Chuyển đổi thanh bên",
     nav: {
-      dashboard: "Bảng điều khiển",
-      tasks: "Công việc",
-      users: "Người dùng",
-      roles: "Vai trò",
-      settings: "Cài đặt",
       pages: "Trang",
       profile: "Hồ sơ",
     },

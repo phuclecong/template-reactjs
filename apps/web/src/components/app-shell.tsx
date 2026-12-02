@@ -28,19 +28,9 @@ import { usePageAccess } from "@/providers/page-access"
  * and Profile surfaces, which are not Pages, and act as a fallback while the
  * access snapshot resolves. Unknown segments fall back to the raw slug.
  */
-type SegmentLabelKey =
-  | "shell.nav.tasks"
-  | "shell.nav.users"
-  | "shell.nav.roles"
-  | "shell.nav.settings"
-  | "shell.nav.pages"
-  | "shell.nav.profile"
+type SegmentLabelKey = "shell.nav.pages" | "shell.nav.profile"
 
 const SEGMENT_LABELS: Record<string, SegmentLabelKey> = {
-  tasks: "shell.nav.tasks",
-  users: "shell.nav.users",
-  roles: "shell.nav.roles",
-  settings: "shell.nav.settings",
   pages: "shell.nav.pages",
   profile: "shell.nav.profile",
 }
