@@ -514,7 +514,11 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Partially update a Page's metadata and status
+         * @description Updates any provided subset of title, description, icon, section, order, status, and isHome, returning the same projection as GET. An Administrator or one of that Page's Page admins may update metadata and status. Access settings are not accepted here: accessMode, admins, and permissions stay on PUT. The slug and category (`system`) are immutable; a differing value is rejected and a same-value round-trip is tolerated. Changing isHome is Administrator-only, and setting it true is allowed only for a published Page; it unsets the previous Home Page atomically. Setting isHome false on the current Home Page is rejected because some Page must always be home. A System Page cannot be unpublished, and the current Home Page cannot be unpublished until another Page is made home. Publishing is stored as-is: the API cannot verify the build, so the client gates it on the Page component and manifest.
+         */
+        patch: operations["updatePage"];
         trace?: never;
     };
     "/password": {
@@ -1002,6 +1006,17 @@ export interface components {
             /** @description Page admins. The Administrator Role is always injected, so this may be empty. */
             admins: components["schemas"]["PageSubjectRef"][];
             permissions: components["schemas"]["PagePermissionRef"][];
+        };
+        /** @description A partial Page update. Every field is optional. Access settings, slug, and category are not part of this request: access settings use PUT, and slug and `system` are immutable after creation. */
+        PageUpdateRequest: {
+            title?: components["schemas"]["PageLocalizedText"];
+            description?: components["schemas"]["PageDescription"] | null;
+            icon?: components["schemas"]["PageIcon"];
+            section?: components["schemas"]["PageSection"] | null;
+            order?: number;
+            status?: components["schemas"]["PageStatus"];
+            /** @description Administrator-only. Setting true unsets the previous Home Page and requires the Page to be published; setting false on the current Home Page is rejected. */
+            isHome?: boolean;
         };
         PageSettingsRequest: {
             accessMode: components["schemas"]["PageAccessMode"];
@@ -2024,6 +2039,45 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             /** @description The settings are invalid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    updatePage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["PageId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PageUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The updated Page. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            /** @description The Page update is invalid or changes an immutable field. */
             422: {
                 headers: {
                     [name: string]: unknown;

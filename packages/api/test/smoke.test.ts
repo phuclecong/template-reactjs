@@ -5236,6 +5236,426 @@ describe("pages", () => {
   })
 })
 
+describe("patch pages", () => {
+  function createDraftBody(overrides: Record<string, unknown> = {}) {
+    return {
+      slug: "custom-report",
+      title: { en: "Custom Report" },
+      description: null,
+      icon: "file-text",
+      section: null,
+      order: 10,
+      accessMode: "public",
+      admins: [],
+      permissions: [],
+      ...overrides,
+    }
+  }
+
+  async function createDraft(
+    adminToken: string,
+    overrides: Record<string, unknown> = {}
+  ) {
+    const res = await api("/api/pages", {
+      method: "POST",
+      token: adminToken,
+      body: createDraftBody(overrides),
+    })
+    expect(res.status).toBe(201)
+    return (await res.json()) as PageDefinitionShape
+  }
+
+  it("updates metadata as an Administrator and re-projects the result", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+    const before = pages.findFirst((query) => query.where({ id: "tasks" }))
+
+    const res = await api("/api/pages/tasks", {
+      method: "PATCH",
+      token: admin.accessToken,
+      body: {
+        title: { en: "  Work items  ", vi: "  Công việc  " },
+        description: { en: "  Everything to do.  ", vi: "  Mọi việc.  " },
+        icon: "home",
+        section: "preferences",
+        order: 42,
+      },
+    })
+    expect(res.status).toBe(200)
+    const updated = (await res.json()) as PageDefinitionShape & {
+      updatedBy: string
+      updatedAt: string
+    }
+    expect(updated).toMatchObject({
+      id: "tasks",
+      status: "published",
+      title: { en: "Work items", vi: "Công việc" },
+      description: { en: "Everything to do.", vi: "Mọi việc." },
+      icon: "home",
+      section: "preferences",
+      order: 42,
+      updatedBy: "usr_admin",
+    })
+    expect(updated.updatedAt).not.toBe(before?.updatedAt)
+
+    const stored = pages.findFirst((query) => query.where({ id: "tasks" }))
+    expect(stored).toMatchObject({
+      title: { en: "Work items", vi: "Công việc" },
+      icon: "home",
+      section: "preferences",
+      order: 42,
+      updatedBy: "usr_admin",
+    })
+  })
+
+  it("lets that Page's Page admin update metadata and publish a draft", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+    const member = await login("member@example.com", "memberpass")
+
+    const tasksPage = pages.findFirst((query) => query.where({ id: "tasks" }))
+    expect(tasksPage).toBeTruthy()
+    if (!tasksPage) throw new Error("tasks page seed missing")
+    await pages.update(tasksPage, {
+      data(draft) {
+        draft.admins = [
+          { type: "role", id: "rol_admin" },
+          { type: "user", id: "usr_member" },
+        ]
+      },
+      strict: true,
+    })
+
+    const metadata = await api("/api/pages/tasks", {
+      method: "PATCH",
+      token: member.accessToken,
+      body: { title: { en: "Member renamed" }, order: 3 },
+    })
+    expect(metadata.status).toBe(200)
+    expect((await metadata.json()) as PageDefinitionShape).toMatchObject({
+      id: "tasks",
+      title: { en: "Member renamed" },
+      order: 3,
+    })
+
+    await createDraft(admin.accessToken, {
+      slug: "member-draft",
+      admins: [{ type: "user", id: "usr_member" }],
+    })
+    const publish = await api("/api/pages/member-draft", {
+      method: "PATCH",
+      token: member.accessToken,
+      body: { status: "published" },
+    })
+    expect(publish.status).toBe(200)
+    expect((await publish.json()) as PageDefinitionShape).toMatchObject({
+      id: "member-draft",
+      status: "published",
+    })
+  })
+
+  it("denies non-administrators, unauthenticated callers, and unknown Pages", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+    const member = await login("member@example.com", "memberpass")
+    const bob = await login("bob@example.com", "bobpass")
+
+    // A regular User cannot administer the Users Page.
+    expect(
+      (
+        await api("/api/pages/users", {
+          method: "PATCH",
+          token: member.accessToken,
+          body: { title: { en: "Nope" } },
+        })
+      ).status
+    ).toBe(403)
+    // Bob does not administer Tasks.
+    expect(
+      (
+        await api("/api/pages/tasks", {
+          method: "PATCH",
+          token: bob.accessToken,
+          body: { title: { en: "Nope" } },
+        })
+      ).status
+    ).toBe(403)
+    expect(
+      (await api("/api/pages/tasks", { method: "PATCH", body: {} })).status
+    ).toBe(401)
+    expect(
+      (
+        await api("/api/pages/unknown", {
+          method: "PATCH",
+          token: admin.accessToken,
+          body: { title: { en: "Nope" } },
+        })
+      ).status
+    ).toBe(404)
+  })
+
+  it("rejects changed slug and category but tolerates a same-value round trip", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+
+    for (const body of [{ slug: "renamed" }, { system: true }]) {
+      const res = await api("/api/pages/tasks", {
+        method: "PATCH",
+        token: admin.accessToken,
+        body,
+      })
+      expect(res.status).toBe(422)
+      expect(((await res.json()) as { code: string }).code).toBe(
+        "invalid_page_update"
+      )
+    }
+    expect(
+      pages.findFirst((query) => query.where({ id: "tasks" }))
+    ).toMatchObject({ id: "tasks", system: false })
+
+    const roundTrip = await api("/api/pages/tasks", {
+      method: "PATCH",
+      token: admin.accessToken,
+      body: { slug: "tasks", system: false, title: { en: "Still Tasks" } },
+    })
+    expect(roundTrip.status).toBe(200)
+    expect((await roundTrip.json()) as PageDefinitionShape).toMatchObject({
+      id: "tasks",
+      system: false,
+      title: { en: "Still Tasks" },
+    })
+  })
+
+  it("validates provided metadata fields and leaves the record untouched", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+    const cases: Array<Record<string, unknown>> = [
+      { title: {} },
+      { title: { en: "" } },
+      { title: { en: "x".repeat(101) } },
+      { description: "not an object" },
+      { description: { en: "x".repeat(501) } },
+      { icon: "not-an-icon" },
+      { section: "sidebar" },
+      { order: -1 },
+      { order: 1000 },
+      { order: 1.5 },
+      { status: "archived" },
+      { isHome: "yes" },
+      // Access settings stay on PUT.
+      { accessMode: "private" },
+      { admins: [] },
+      { permissions: [] },
+    ]
+
+    for (const body of cases) {
+      const res = await api("/api/pages/tasks", {
+        method: "PATCH",
+        token: admin.accessToken,
+        body,
+      })
+      expect(res.status).toBe(422)
+      expect(((await res.json()) as { code: string }).code).toBe(
+        "invalid_page_update"
+      )
+    }
+    expect(
+      pages.findFirst((query) => query.where({ id: "tasks" }))
+    ).toMatchObject({
+      title: { en: "Tasks", vi: "Công việc" },
+      icon: "clipboard-list",
+      section: "manage",
+      order: 1,
+      status: "published",
+      isHome: false,
+      accessMode: "public",
+    })
+  })
+
+  it("makes isHome Administrator-only", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+    const member = await login("member@example.com", "memberpass")
+
+    const tasksPage = pages.findFirst((query) => query.where({ id: "tasks" }))
+    expect(tasksPage).toBeTruthy()
+    if (!tasksPage) throw new Error("tasks page seed missing")
+    await pages.update(tasksPage, {
+      data(draft) {
+        draft.admins = [
+          { type: "role", id: "rol_admin" },
+          { type: "user", id: "usr_member" },
+        ]
+      },
+      strict: true,
+    })
+
+    const denied = await api("/api/pages/tasks", {
+      method: "PATCH",
+      token: member.accessToken,
+      body: { isHome: true },
+    })
+    expect(denied.status).toBe(403)
+    expect(
+      pages.findFirst((query) => query.where({ id: "tasks" }))?.isHome
+    ).toBe(false)
+
+    const allowed = await api("/api/pages/tasks", {
+      method: "PATCH",
+      token: admin.accessToken,
+      body: { isHome: true },
+    })
+    expect(allowed.status).toBe(200)
+  })
+
+  it("moves Home atomically and keeps exactly one Home Page", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+
+    expect(
+      pages.all().filter((page) => page.isHome).map((page) => page.id)
+    ).toEqual(["dashboard"])
+
+    const res = await api("/api/pages/tasks", {
+      method: "PATCH",
+      token: admin.accessToken,
+      body: { isHome: true },
+    })
+    expect(res.status).toBe(200)
+    expect((await res.json()) as PageDefinitionShape).toMatchObject({
+      id: "tasks",
+      isHome: true,
+    })
+
+    const homes = pages.all().filter((page) => page.isHome)
+    expect(homes).toHaveLength(1)
+    expect(homes[0]?.id).toBe("tasks")
+    expect(
+      pages.findFirst((query) => query.where({ id: "dashboard" }))?.isHome
+    ).toBe(false)
+  })
+
+  it("rejects Home on a draft and allows publishing it as Home in one patch", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+    await createDraft(admin.accessToken, { slug: "draft-home" })
+
+    const rejected = await api("/api/pages/draft-home", {
+      method: "PATCH",
+      token: admin.accessToken,
+      body: { isHome: true },
+    })
+    expect(rejected.status).toBe(409)
+    expect(((await rejected.json()) as { code: string }).code).toBe(
+      "page_not_published"
+    )
+    expect(
+      pages.findFirst((query) => query.where({ id: "draft-home" }))?.isHome
+    ).toBe(false)
+
+    const combined = await api("/api/pages/draft-home", {
+      method: "PATCH",
+      token: admin.accessToken,
+      body: { status: "published", isHome: true },
+    })
+    expect(combined.status).toBe(200)
+    expect((await combined.json()) as PageDefinitionShape).toMatchObject({
+      id: "draft-home",
+      status: "published",
+      isHome: true,
+    })
+    expect(pages.all().filter((page) => page.isHome).map((page) => page.id)).toEqual(
+      ["draft-home"]
+    )
+  })
+
+  it("refuses to unpublish the current Home Page", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+
+    const res = await api("/api/pages/dashboard", {
+      method: "PATCH",
+      token: admin.accessToken,
+      body: { status: "draft" },
+    })
+    expect(res.status).toBe(409)
+    expect(((await res.json()) as { code: string }).code).toBe("home_page")
+    expect(
+      pages.findFirst((query) => query.where({ id: "dashboard" }))
+    ).toMatchObject({ status: "published", isHome: true })
+  })
+
+  it("also refuses to clear isHome on the current Home Page", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+
+    const res = await api("/api/pages/dashboard", {
+      method: "PATCH",
+      token: admin.accessToken,
+      body: { isHome: false },
+    })
+    expect(res.status).toBe(409)
+    expect(((await res.json()) as { code: string }).code).toBe("home_page")
+
+    const noop = await api("/api/pages/tasks", {
+      method: "PATCH",
+      token: admin.accessToken,
+      body: { isHome: false },
+    })
+    expect(noop.status).toBe(200)
+  })
+
+  it("refuses to unpublish a System Page and treats published as a no-op", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+
+    const unpublish = await api("/api/pages/users", {
+      method: "PATCH",
+      token: admin.accessToken,
+      body: { status: "draft" },
+    })
+    expect(unpublish.status).toBe(409)
+    expect(((await unpublish.json()) as { code: string }).code).toBe(
+      "system_page"
+    )
+    expect(
+      pages.findFirst((query) => query.where({ id: "users" }))
+    ).toMatchObject({ status: "published", system: true })
+
+    const republish = await api("/api/pages/users", {
+      method: "PATCH",
+      token: admin.accessToken,
+      body: { status: "published" },
+    })
+    expect(republish.status).toBe(200)
+    expect((await republish.json()) as PageDefinitionShape).toMatchObject({
+      id: "users",
+      status: "published",
+      system: true,
+    })
+  })
+
+  it("publishes a draft and makes it visible in the shared list", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+    const member = await login("member@example.com", "memberpass")
+    await createDraft(admin.accessToken, {
+      slug: "publishable",
+      section: "manage",
+      order: 20,
+    })
+
+    const before = (await (
+      await api("/api/pages", { token: member.accessToken })
+    ).json()) as PageSummaryShape[]
+    expect(before.some((page) => page.id === "publishable")).toBe(false)
+
+    const res = await api("/api/pages/publishable", {
+      method: "PATCH",
+      token: admin.accessToken,
+      body: { status: "published" },
+    })
+    expect(res.status).toBe(200)
+
+    const after = (await (
+      await api("/api/pages", { token: member.accessToken })
+    ).json()) as PageSummaryShape[]
+    expect(after.find((page) => page.id === "publishable")).toMatchObject({
+      status: "published",
+      section: "manage",
+      order: 20,
+    })
+  })
+})
+
 describe("tasks page access enforcement", () => {
   async function setTasksAccess(adminToken: string, body: unknown) {
     const res = await api("/api/pages/tasks", {

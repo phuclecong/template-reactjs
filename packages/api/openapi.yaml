@@ -1186,6 +1186,57 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [pages]
+      operationId: updatePage
+      summary: Partially update a Page's metadata and status
+      description: >-
+        Updates any provided subset of title, description, icon, section, order,
+        status, and isHome, returning the same projection as GET. An
+        Administrator or one of that Page's Page admins may update metadata and
+        status. Access settings are not accepted here: accessMode, admins, and
+        permissions stay on PUT. The slug and category (`system`) are immutable;
+        a differing value is rejected and a same-value round-trip is tolerated.
+        Changing isHome is Administrator-only, and setting it true is allowed
+        only for a published Page; it unsets the previous Home Page atomically.
+        Setting isHome false on the current Home Page is rejected because some
+        Page must always be home. A System Page cannot be unpublished, and the
+        current Home Page cannot be unpublished until another Page is made home.
+        Publishing is stored as-is: the API cannot verify the build, so the
+        client gates it on the Page component and manifest.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/PageId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PageUpdateRequest"
+      responses:
+        "200":
+          description: The updated Page.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Page"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          description: The Page update is invalid or changes an immutable field.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
     put:
       tags: [pages]
       operationId: replacePageSettings
@@ -2228,6 +2279,37 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/PagePermissionRef"
+    PageUpdateRequest:
+      type: object
+      description: >-
+        A partial Page update. Every field is optional. Access settings, slug,
+        and category are not part of this request: access settings use PUT, and
+        slug and `system` are immutable after creation.
+      properties:
+        title:
+          $ref: "#/components/schemas/PageLocalizedText"
+        description:
+          allOf:
+            - $ref: "#/components/schemas/PageDescription"
+          nullable: true
+        icon:
+          $ref: "#/components/schemas/PageIcon"
+        section:
+          allOf:
+            - $ref: "#/components/schemas/PageSection"
+          nullable: true
+        order:
+          type: integer
+          minimum: 0
+          maximum: 999
+        status:
+          $ref: "#/components/schemas/PageStatus"
+        isHome:
+          type: boolean
+          description: >-
+            Administrator-only. Setting true unsets the previous Home Page and
+            requires the Page to be published; setting false on the current Home
+            Page is rejected.
     PageSettingsRequest:
       type: object
       required: [accessMode, admins, permissions]

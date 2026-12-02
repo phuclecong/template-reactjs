@@ -8,7 +8,7 @@ import {
 } from "@/pages/page-components"
 
 describe("page component map", () => {
-  it.each(["dashboard", "tasks", "users", "roles", "settings"])(
+  it.each(["dashboard", "tasks", "reports", "users", "roles", "settings"])(
     "maps the %s Page directory to a lazy component",
     (slug) => {
       expect(hasPageComponent(slug)).toBe(true)
@@ -35,10 +35,14 @@ describe("page component map", () => {
 
   it("reports manifest presence from page.config.ts files", () => {
     // Dashboard and Tasks are Custom Pages and ship manifests; the System
-    // Pages keep static guards instead.
-    expect(PAGE_MANIFEST_SLUGS).toEqual(new Set(["dashboard", "tasks"]))
+    // Pages keep static guards instead. `reports` is the e2e publishing
+    // fixture and ships an empty (zero-claim) manifest.
+    expect(PAGE_MANIFEST_SLUGS).toEqual(
+      new Set(["dashboard", "tasks", "reports"])
+    )
     expect(hasPageManifest("dashboard")).toBe(true)
     expect(hasPageManifest("tasks")).toBe(true)
+    expect(hasPageManifest("reports")).toBe(true)
     expect(hasPageManifest("users")).toBe(false)
   })
 })
