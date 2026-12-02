@@ -15,6 +15,7 @@
     "./schemas": "./src/schemas.ts",
     "./policy": "./src/policy.ts",
     "./page-access": "./src/page-access.ts",
+    "./page-definition": "./src/page-definition.ts",
     "./contract": "./src/generated/api.d.ts",
     "./auth": "./src/auth.ts"
   },

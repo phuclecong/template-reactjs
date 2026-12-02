@@ -33,7 +33,7 @@ import {
   replacePageSettings,
   solePageAdminPages,
 } from "./page-service"
-import { PAGE_IDS, type PageId } from "./page-access"
+import { isPageSlug, type PageId } from "./page-definition"
 import {
   ADMIN_ROLE_ID,
   holdsRole,
@@ -789,9 +789,9 @@ function normalizeRoleDescription(raw: unknown): Normalized<string | null> {
   return { ok: true, value: value === "" ? null : value }
 }
 
-/** True when the path param is one of the five stable Page ids. */
+/** True when the path param is shaped like a Page slug; existence is checked later. */
 function isPageId(value: string | undefined): value is PageId {
-  return value !== undefined && (PAGE_IDS as readonly string[]).includes(value)
+  return isPageSlug(value)
 }
 
 type PageLevelGuard = { actor: UserEntity } | { response: Response }
@@ -1712,11 +1712,13 @@ export const dataHandlers = [
     if (!actor) return fail("unauthorized", "Authentication required.", 401)
     const id = pathParam(params.id)
     if (!isPageId(id)) return fail("not_found", "Page not found.", 404)
+    // Existence precedes authorization so an unknown slug is 404, not 403.
+    const page = getPageProjection(id)
+    if (!page) return fail("not_found", "Page not found.", 404)
     if (!pageAccessOf(actor)(id).administer) {
       return fail("forbidden", "You cannot administer this Page.", 403)
     }
-    const page = getPageProjection(id)
-    return page ? ok(page) : fail("not_found", "Page not found.", 404)
+    return ok(page)
   }),
 
   http.put("*/api/pages/:id", async ({ request, params }) => {
@@ -1724,6 +1726,10 @@ export const dataHandlers = [
     if (!actor) return fail("unauthorized", "Authentication required.", 401)
     const id = pathParam(params.id)
     if (!isPageId(id)) return fail("not_found", "Page not found.", 404)
+    // Existence precedes authorization so an unknown slug is 404, not 403.
+    if (!getPageProjection(id)) {
+      return fail("not_found", "Page not found.", 404)
+    }
     if (!pageAccessOf(actor)(id).administer) {
       return fail("forbidden", "You cannot administer this Page.", 403)
     }

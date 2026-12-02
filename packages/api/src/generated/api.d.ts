@@ -889,8 +889,33 @@ export interface components {
             updated: number;
             failed: number;
         };
-        /** @enum {string} */
-        PageId: "dashboard" | "tasks" | "users" | "roles" | "settings";
+        /** @description A Page's stable slug: lowercase kebab-case, unique. IMMUTABLE after creation. Reserved and therefore rejected for new Pages: the five seeded slugs (dashboard, tasks, users, roles, settings) and login, register, forgot-password, reset-password, profile, pages, api. */
+        PageId: string;
+        /**
+         * @description draft: absent from navigation; previewable by Administrators and Page admins. published: routable and eligible for navigation.
+         * @enum {string}
+         */
+        PageStatus: "draft" | "published";
+        /**
+         * @description The sidebar grouping; null keeps the Page routable but out of navigation.
+         * @enum {string}
+         */
+        PageSection: "manage" | "preferences";
+        /**
+         * @description The curated icon allowlist; the web maps each name to a component.
+         * @enum {string}
+         */
+        PageIcon: "layout-dashboard" | "clipboard-list" | "users" | "shield" | "settings" | "home" | "folder" | "file-text" | "chart-bar" | "calendar" | "bell" | "mail" | "book-open";
+        PageLocalizedText: {
+            en: string;
+            /** @description Optional; Vietnamese falls back to English when absent. */
+            vi?: string;
+        };
+        /** @description Optional localized description; both locales may be absent. */
+        PageDescription: {
+            en?: string;
+            vi?: string;
+        };
         /** @enum {string} */
         PageAccessMode: "public" | "private";
         /** @enum {string} */
@@ -925,6 +950,17 @@ export interface components {
         };
         Page: {
             id: components["schemas"]["PageId"];
+            /** @description true for the protected System Pages (Users, Roles, Settings); false for every Custom Page, including the seeded Dashboard and Tasks. */
+            system: boolean;
+            status: components["schemas"]["PageStatus"];
+            title: components["schemas"]["PageLocalizedText"];
+            description: components["schemas"]["PageDescription"] | null;
+            icon: components["schemas"]["PageIcon"];
+            section: components["schemas"]["PageSection"] | null;
+            /** @description Navigation order within a section; ties break by slug. */
+            order: number;
+            /** @description Whether `/` resolves to this Page; exactly one Page is home. */
+            isHome: boolean;
             accessMode: components["schemas"]["PageAccessMode"];
             admins: components["schemas"]["PageSubject"][];
             permissions: components["schemas"]["PagePermission"][];
@@ -939,6 +975,14 @@ export interface components {
         };
         PageSummary: {
             id: components["schemas"]["PageId"];
+            system: boolean;
+            status: components["schemas"]["PageStatus"];
+            title: components["schemas"]["PageLocalizedText"];
+            description: components["schemas"]["PageDescription"] | null;
+            icon: components["schemas"]["PageIcon"];
+            section: components["schemas"]["PageSection"] | null;
+            order: number;
+            isHome: boolean;
             access: components["schemas"]["PageAccess"];
             /** @description Full settings only for a Page the caller administers (Administrator or one of that Page's Page admins); otherwise null. */
             settings?: components["schemas"]["Page"] | null;

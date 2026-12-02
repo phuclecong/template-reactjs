@@ -16,6 +16,7 @@ import {
   latestPendingResetToken,
   pages,
   resetDb,
+  resolveHomePageId,
   roles,
   tasks,
   users,
@@ -3881,48 +3882,152 @@ interface PageSubjectShape {
   status?: string
 }
 
-interface PageSummaryShape {
+interface PageDefinitionShape {
   id: string
+  system: boolean
+  status: string
+  title: { en: string; vi?: string }
+  description: { en?: string; vi?: string } | null
+  icon: string
+  section: string | null
+  order: number
+  isHome: boolean
+}
+
+interface PageSummaryShape extends PageDefinitionShape {
   access: { view: boolean; edit: boolean; administer: boolean }
-  settings: null | {
-    id: string
+  settings: null | (PageDefinitionShape & {
     accessMode: string
     admins: PageSubjectShape[]
     permissions: Array<PageSubjectShape & { level: string }>
-  }
+  })
 }
 
 const SEEDED_ADMIN = [{ type: "role", id: "rol_admin" }]
+
+function homeSummary(
+  id: string,
+  overrides: Partial<{
+    view: boolean
+    isHome: boolean
+    status: "draft" | "published"
+    order: number
+  }> = {}
+) {
+  return {
+    id,
+    access: { view: overrides.view ?? true },
+    isHome: overrides.isHome ?? false,
+    status: overrides.status ?? ("published" as const),
+    order: overrides.order ?? 0,
+  }
+}
+
+describe("resolveHomePageId", () => {
+  it("resolves the isHome Page first, regardless of list order", () => {
+    expect(
+      resolveHomePageId([
+        homeSummary("tasks", { order: 1 }),
+        homeSummary("dashboard", { order: 0, isHome: true }),
+      ])
+    ).toBe("dashboard")
+  })
+
+  it("falls back to published, viewable Pages in order then slug", () => {
+    expect(
+      resolveHomePageId([
+        homeSummary("settings", { order: 4 }),
+        homeSummary("users", { order: 2 }),
+        homeSummary("tasks", { order: 1, view: false }),
+        homeSummary("home-draft", { order: 0, isHome: true, status: "draft" }),
+        homeSummary("roles", { order: 2 }),
+      ])
+    ).toBe("roles")
+    expect(
+      resolveHomePageId([
+        homeSummary("users", { order: 2 }),
+        homeSummary("roles", { order: 2 }),
+      ])
+    ).toBe("roles")
+  })
+
+  it("returns null when no Page is viewable", () => {
+    expect(
+      resolveHomePageId([homeSummary("dashboard", { view: false, isHome: true })])
+    ).toBeNull()
+  })
+})
 
 describe("pages", () => {
   it("seeds all five pages idempotently with the specified access matrix", async () => {
     expect(pages.all()).toHaveLength(5)
     const byId = new Map(pages.all().map((page) => [page.id, page]))
     expect(byId.get("dashboard")).toMatchObject({
+      system: false,
+      status: "published",
+      title: { en: "Dashboard", vi: "Bảng điều khiển" },
+      icon: "layout-dashboard",
+      section: null,
+      order: 0,
+      isHome: true,
       accessMode: "public",
       admins: SEEDED_ADMIN,
       permissions: [],
     })
     expect(byId.get("tasks")).toMatchObject({
+      system: false,
+      status: "published",
+      title: { en: "Tasks", vi: "Công việc" },
+      icon: "clipboard-list",
+      section: "manage",
+      order: 1,
+      isHome: false,
       accessMode: "public",
       admins: SEEDED_ADMIN,
       permissions: [],
     })
     expect(byId.get("settings")).toMatchObject({
+      system: true,
+      status: "published",
+      title: { en: "Settings", vi: "Cài đặt" },
+      icon: "settings",
+      section: "preferences",
+      order: 4,
+      isHome: false,
       accessMode: "public",
       admins: SEEDED_ADMIN,
       permissions: [],
     })
     expect(byId.get("users")).toMatchObject({
+      system: true,
+      status: "published",
+      title: { en: "Users", vi: "Người dùng" },
+      icon: "users",
+      section: "manage",
+      order: 2,
+      isHome: false,
       accessMode: "private",
       admins: SEEDED_ADMIN,
       permissions: [{ type: "role", id: "rol_member", level: "view" }],
     })
     expect(byId.get("roles")).toMatchObject({
+      system: true,
+      status: "published",
+      title: { en: "Roles", vi: "Vai trò" },
+      icon: "shield",
+      section: "manage",
+      order: 3,
+      isHome: false,
       accessMode: "private",
       admins: SEEDED_ADMIN,
       permissions: [{ type: "role", id: "rol_member", level: "view" }],
     })
+
+    // Every seed carries a short English description and exactly one home Page.
+    for (const page of pages.all()) {
+      expect(page.description?.en).toEqual(expect.any(String))
+    }
+    expect(pages.all().filter((page) => page.isHome)).toHaveLength(1)
 
     // Idempotent: a second run adds nothing and never overwrites.
     await ensureSeedPages()
@@ -3945,6 +4050,35 @@ describe("pages", () => {
       expect(page.access).toEqual({ view: true, edit: true, administer: true })
       expect(page.settings).not.toBeNull()
     }
+    // The definition fields are flat on every summary, and repeated in the
+    // settings projection for a Page the caller administers.
+    const dashboard = adminList.find((page) => page.id === "dashboard")
+    expect(dashboard).toMatchObject({
+      system: false,
+      status: "published",
+      title: { en: "Dashboard", vi: "Bảng điều khiển" },
+      description: { en: expect.any(String) },
+      icon: "layout-dashboard",
+      section: null,
+      order: 0,
+      isHome: true,
+    })
+    expect(dashboard?.settings).toMatchObject({
+      id: "dashboard",
+      system: false,
+      status: "published",
+      title: { en: "Dashboard", vi: "Bảng điều khiển" },
+      icon: "layout-dashboard",
+      section: null,
+      order: 0,
+      isHome: true,
+    })
+    expect(adminList.find((page) => page.id === "users")).toMatchObject({
+      system: true,
+      icon: "users",
+      section: "manage",
+      order: 2,
+    })
     expect(adminList.find((page) => page.id === "tasks")?.settings?.admins).toEqual(
       [{ type: "role", id: "rol_admin", name: "Administrator", status: "active" }]
     )
@@ -3985,6 +4119,13 @@ describe("pages", () => {
     for (const page of memberList) {
       expect(page.settings).toBeNull()
     }
+    // Navigation reads the flat fields even when settings are withheld.
+    expect(memberList.find((page) => page.id === "settings")).toMatchObject({
+      title: { en: "Settings", vi: "Cài đặt" },
+      icon: "settings",
+      section: "preferences",
+      order: 4,
+    })
   })
 
   it("requires authentication for the page list", async () => {

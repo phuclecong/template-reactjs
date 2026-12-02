@@ -43,6 +43,28 @@ export type {
 } from "./collections"
 export type { TokenClaims } from "./auth"
 export {
+  isPageSlug,
+  isReservedSlug,
+  PAGE_DESCRIPTION_MAX,
+  PAGE_ICON_NAMES,
+  PAGE_ORDER_MAX,
+  PAGE_ORDER_MIN,
+  PAGE_SECTIONS,
+  PAGE_SEEDED_SLUGS,
+  PAGE_SLUG_PATTERN,
+  PAGE_STATUSES,
+  PAGE_TITLE_MAX,
+  RESERVED_SLUGS,
+  resolveLocalizedText,
+} from "./page-definition"
+export type {
+  LocalizedDescription,
+  LocalizedText,
+  PageIconName,
+  PageSection,
+  PageStatus,
+} from "./page-definition"
+export {
   effectivePageAccess,
   findEffectivePageAccess,
   isPageAdmin,

@@ -1940,7 +1940,56 @@ components:
           type: integer
     PageId:
       type: string
-      enum: [dashboard, tasks, users, roles, settings]
+      pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+      description: >-
+        A Page's stable slug: lowercase kebab-case, unique. IMMUTABLE after
+        creation. Reserved and therefore rejected for new Pages: the five seeded
+        slugs (dashboard, tasks, users, roles, settings) and login, register,
+        forgot-password, reset-password, profile, pages, api.
+    PageStatus:
+      type: string
+      enum: [draft, published]
+      description: >-
+        draft: absent from navigation; previewable by Administrators and Page
+        admins. published: routable and eligible for navigation.
+    PageSection:
+      type: string
+      enum: [manage, preferences]
+      description: The sidebar grouping; null keeps the Page routable but out of navigation.
+    PageIcon:
+      type: string
+      enum:
+        - layout-dashboard
+        - clipboard-list
+        - users
+        - shield
+        - settings
+        - home
+        - folder
+        - file-text
+        - chart-bar
+        - calendar
+        - bell
+        - mail
+        - book-open
+      description: The curated icon allowlist; the web maps each name to a component.
+    PageLocalizedText:
+      type: object
+      required: [en]
+      properties:
+        en:
+          type: string
+        vi:
+          type: string
+          description: Optional; Vietnamese falls back to English when absent.
+    PageDescription:
+      type: object
+      description: Optional localized description; both locales may be absent.
+      properties:
+        en:
+          type: string
+        vi:
+          type: string
     PageAccessMode:
       type: string
       enum: [public, private]
@@ -2009,10 +2058,37 @@ components:
     Page:
       type: object
       required:
-        [id, accessMode, admins, permissions, subjectOptions, createdAt, updatedAt, createdBy, updatedBy]
+        [id, system, status, title, description, icon, section, order, isHome, accessMode, admins, permissions, subjectOptions, createdAt, updatedAt, createdBy, updatedBy]
       properties:
         id:
           $ref: "#/components/schemas/PageId"
+        system:
+          type: boolean
+          description: >-
+            true for the protected System Pages (Users, Roles, Settings); false
+            for every Custom Page, including the seeded Dashboard and Tasks.
+        status:
+          $ref: "#/components/schemas/PageStatus"
+        title:
+          $ref: "#/components/schemas/PageLocalizedText"
+        description:
+          allOf:
+            - $ref: "#/components/schemas/PageDescription"
+          nullable: true
+        icon:
+          $ref: "#/components/schemas/PageIcon"
+        section:
+          allOf:
+            - $ref: "#/components/schemas/PageSection"
+          nullable: true
+        order:
+          type: integer
+          minimum: 0
+          maximum: 999
+          description: Navigation order within a section; ties break by slug.
+        isHome:
+          type: boolean
+          description: Whether `/` resolves to this Page; exactly one Page is home.
         accessMode:
           $ref: "#/components/schemas/PageAccessMode"
         admins:
@@ -2043,10 +2119,33 @@ components:
           nullable: true
     PageSummary:
       type: object
-      required: [id, access]
+      required:
+        [id, system, status, title, description, icon, section, order, isHome, access]
       properties:
         id:
           $ref: "#/components/schemas/PageId"
+        system:
+          type: boolean
+        status:
+          $ref: "#/components/schemas/PageStatus"
+        title:
+          $ref: "#/components/schemas/PageLocalizedText"
+        description:
+          allOf:
+            - $ref: "#/components/schemas/PageDescription"
+          nullable: true
+        icon:
+          $ref: "#/components/schemas/PageIcon"
+        section:
+          allOf:
+            - $ref: "#/components/schemas/PageSection"
+          nullable: true
+        order:
+          type: integer
+          minimum: 0
+          maximum: 999
+        isHome:
+          type: boolean
         access:
           $ref: "#/components/schemas/PageAccess"
         settings:

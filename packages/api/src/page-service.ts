@@ -19,6 +19,13 @@ import {
   type PageSubjectRef,
   type PageSubjectType,
 } from "./page-access"
+import type {
+  LocalizedDescription,
+  LocalizedText,
+  PageIconName,
+  PageSection,
+  PageStatus,
+} from "./page-definition"
 import { ADMIN_ROLE_ID, isAdministratorRoles } from "./policy"
 import type { RoleStatus } from "./schemas"
 
@@ -50,8 +57,20 @@ export interface PageSubjectOptionsProjection {
   }>
 }
 
-export interface PageProjection {
+/** The Page-definition fields every projection carries, flat (ADR-0028). */
+export interface PageDefinitionProjection {
   id: PageId
+  system: boolean
+  status: PageStatus
+  title: LocalizedText
+  description: LocalizedDescription | null
+  icon: PageIconName
+  section: PageSection | null
+  order: number
+  isHome: boolean
+}
+
+export interface PageProjection extends PageDefinitionProjection {
   accessMode: PageAccessMode
   admins: PageSubjectProjection[]
   permissions: PagePermissionProjection[]
@@ -62,8 +81,7 @@ export interface PageProjection {
   updatedBy: string | null
 }
 
-export interface PageSummaryProjection {
-  id: PageId
+export interface PageSummaryProjection extends PageDefinitionProjection {
   access: EffectivePageAccess
   settings: PageProjection | null
 }
@@ -154,9 +172,24 @@ function projectSubjectOptions(): PageSubjectOptionsProjection {
   }
 }
 
+/** The flat Page-definition fields shared by `Page` and `PageSummary`. */
+function projectDefinition(page: PageEntity): PageDefinitionProjection {
+  return {
+    id: page.id,
+    system: page.system,
+    status: page.status,
+    title: page.title,
+    description: page.description,
+    icon: page.icon,
+    section: page.section,
+    order: page.order,
+    isHome: page.isHome,
+  }
+}
+
 export function projectPage(page: PageEntity): PageProjection {
   return {
-    id: page.id as PageId,
+    ...projectDefinition(page),
     accessMode: page.accessMode,
     admins: page.admins
       .map(projectSubject)
@@ -237,17 +270,25 @@ export function getPageProjection(pageId: PageId): PageProjection | null {
   return page ? projectPage(page) : null
 }
 
-/** Lists all five Pages with the caller's effective access and administered settings. */
+/**
+ * Lists the seeded Pages with the caller's effective access and administered
+ * settings. Visibility filtering (published Pages plus drafts the caller
+ * administers) arrives with the lifecycle work; this ticket still returns all
+ * five seeds to every authenticated caller.
+ */
 export function listPagesForActor(actor: UserEntity): PageSummaryProjection[] {
   const accessOf = pageAccessOf(actor)
-  return PAGE_IDS.map((id) => {
-    const access = accessOf(id)
+  return PAGE_IDS.flatMap((id) => {
     const stored = findPage(id)
-    return {
-      id,
-      access,
-      settings: access.administer && stored ? projectPage(stored) : null,
-    }
+    if (!stored) return []
+    const access = accessOf(id)
+    return [
+      {
+        ...projectDefinition(stored),
+        access,
+        settings: access.administer ? projectPage(stored) : null,
+      },
+    ]
   })
 }
 

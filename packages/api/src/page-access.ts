@@ -1,18 +1,21 @@
-/**
- * The five governed Pages, in navigation order (ADR-0027). This is the single
- * source of truth for the stable slug ids the Page records are seeded under;
- * the web registry and the effective-access predicate both consume it.
- */
-export const PAGE_IDS = [
-  "dashboard",
-  "tasks",
-  "users",
-  "roles",
-  "settings",
-] as const
+import {
+  PAGE_SEEDED_SLUGS,
+  type LocalizedDescription,
+  type LocalizedText,
+  type PageIconName,
+  type PageId,
+  type PageSection,
+  type PageStatus,
+} from "./page-definition"
 
-/** A governed Page's stable slug id, matching the seeded Page records. */
-export type PageId = (typeof PAGE_IDS)[number]
+export type { PageId } from "./page-definition"
+
+/**
+ * The five seeded Page slugs, in navigation order. Kept for the static
+ * registry and its tests until the data-driven routing work removes them
+ * (ADR-0028); the Page set is otherwise an open, database-owned collection.
+ */
+export const PAGE_IDS = PAGE_SEEDED_SLUGS
 
 /** Whether a Page is open to every signed-in User or restricted. */
 export type PageAccessMode = "public" | "private"
@@ -39,9 +42,17 @@ export interface PagePermissionRef extends PageSubjectRef {
   level: PagePermissionLevel
 }
 
-/** The stored shape of a Page access record (server and client agree on it). */
+/** The stored shape of a Page record (server and client agree on it). */
 export interface PageRecordShape {
   id: PageId
+  system: boolean
+  status: PageStatus
+  title: LocalizedText
+  description: LocalizedDescription | null
+  icon: PageIconName
+  section: PageSection | null
+  order: number
+  isHome: boolean
   accessMode: PageAccessMode
   admins: PageSubjectRef[]
   permissions: PagePermissionRef[]
@@ -147,20 +158,30 @@ export function effectivePageAccess(
 export interface PageAccessSummaryLike {
   id: PageId
   access: Pick<EffectivePageAccess, "view">
+  isHome: boolean
+  status: PageStatus
+  order: number
 }
 
 /**
- * The resolved post-login / No-access destination: Dashboard when it is
- * viewable, otherwise the first accessible Page in navigation order, otherwise
+ * The resolved post-login / No-access destination (ADR-0014, ADR-0028): the
+ * `isHome` Page when it is published and viewable, otherwise the first
+ * published, viewable Page in navigation order (`order`, then slug), otherwise
  * null (no accessible Page).
  */
 export function resolveHomePageId(
   summaries: ReadonlyArray<PageAccessSummaryLike>
 ): PageId | null {
-  const byId = new Map(summaries.map((summary) => [summary.id, summary]))
-  if (byId.get("dashboard")?.access.view) return "dashboard"
-  for (const id of PAGE_IDS.filter((id) => id !== "dashboard")) {
-    if (byId.get(id)?.access.view) return id
-  }
-  return null
+  const home = summaries.find(
+    (summary) =>
+      summary.isHome && summary.status === "published" && summary.access.view
+  )
+  if (home) return home.id
+
+  const fallback = summaries
+    .filter(
+      (summary) => summary.status === "published" && summary.access.view
+    )
+    .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
+  return fallback[0]?.id ?? null
 }

@@ -1,5 +1,16 @@
 import { z } from "zod"
 
+import {
+  PAGE_DESCRIPTION_MAX,
+  PAGE_ICON_NAMES,
+  PAGE_ORDER_MAX,
+  PAGE_ORDER_MIN,
+  PAGE_SECTIONS,
+  PAGE_SLUG_PATTERN,
+  PAGE_STATUSES,
+  PAGE_TITLE_MAX,
+} from "./page-definition"
+
 /**
  * Zod schemas shared by the mock backend and the web features that validate
  * form values. Kept separate from `collections.ts` so route modules can import
@@ -126,7 +137,25 @@ export const dueDateWriteSchema = z
 /** An ISO 8601 date-time instant with an explicit offset (or `Z`). */
 export const dateTimeSchema = z.string().datetime({ offset: true })
 
-/** Page access settings (ADR-0027): the persisted shape of one Page record. */
+/**
+ * A Page record (ADR-0028): the Page definition plus its access settings. The
+ * definition owns identity, metadata, navigation placement, lifecycle, and
+ * Home membership; the slug is the stable id.
+ */
+export const pageSlugSchema = z.string().regex(new RegExp(PAGE_SLUG_PATTERN))
+export const pageStatusSchema = z.enum(PAGE_STATUSES)
+export const pageSectionSchema = z.enum(PAGE_SECTIONS)
+export const pageIconSchema = z.enum(PAGE_ICON_NAMES)
+export const pageLocalizedTextSchema = z.object({
+  en: z.string().min(1).max(PAGE_TITLE_MAX),
+  vi: z.string().min(1).max(PAGE_TITLE_MAX).optional(),
+})
+export const pageLocalizedDescriptionSchema = z.object({
+  en: z.string().max(PAGE_DESCRIPTION_MAX).optional(),
+  vi: z.string().max(PAGE_DESCRIPTION_MAX).optional(),
+})
+
+/** Page access settings (ADR-0027) and the definition fields (ADR-0028). */
 export const pageAccessModeSchema = z.enum(["public", "private"])
 export const pageSubjectTypeSchema = z.enum(["user", "role"])
 export const pagePermissionLevelSchema = z.enum(["view", "edit"])
@@ -140,7 +169,15 @@ export const pagePermissionSchema = z.object({
   level: pagePermissionLevelSchema,
 })
 export const pageRecordSchema = z.object({
-  id: z.string(),
+  id: pageSlugSchema,
+  system: z.boolean(),
+  status: pageStatusSchema,
+  title: pageLocalizedTextSchema,
+  description: pageLocalizedDescriptionSchema.nullable(),
+  icon: pageIconSchema,
+  section: pageSectionSchema.nullable(),
+  order: z.number().int().min(PAGE_ORDER_MIN).max(PAGE_ORDER_MAX),
+  isHome: z.boolean(),
   accessMode: pageAccessModeSchema,
   admins: z.array(pageSubjectSchema),
   permissions: z.array(pagePermissionSchema),
