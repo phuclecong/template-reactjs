@@ -614,6 +614,29 @@ export const vi: Translation = {
       missing: "Thiếu",
       line: "{{part}}: {{state}}",
     },
+    delete: {
+      action: "Xóa",
+      actionFor: "Xóa {{page}}",
+      title: "Xóa trang",
+      description:
+        "Xóa trang {{page}}? Thao tác này xóa vĩnh viễn trang và cài đặt quyền truy cập của trang. Đường dẫn của trang sẽ hiển thị Không truy cập được và các điểm cuối của trang sẽ bị từ chối. Không thể hoàn tác.",
+      confirm: "Xóa trang",
+      success: "Đã xóa trang",
+      failed: "Không thể xóa trang.",
+      blocked: {
+        systemPage: "Không thể xóa Trang hệ thống.",
+        currentHome:
+          "Không thể xóa Trang chủ hiện tại. Hãy đặt một trang khác làm trang chủ trước.",
+      },
+      errors: {
+        forbidden: "Chỉ Quản trị viên mới có thể xóa trang.",
+        system_page: "Không thể xóa Trang hệ thống.",
+        home_page:
+          "Không thể xóa Trang chủ hiện tại. Hãy đặt một trang khác làm trang chủ trước.",
+        not_found: "Không tìm thấy trang.",
+        invalid_page: "Không thể xóa trang.",
+      },
+    },
     edit: {
       action: "Chỉnh sửa",
       actionFor: "Chỉnh sửa {{page}}",

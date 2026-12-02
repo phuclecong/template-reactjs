@@ -1280,6 +1280,36 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+    delete:
+      tags: [pages]
+      operationId: deletePage
+      summary: Delete a Custom Page
+      description: >-
+        Hard-deletes a Custom Page after the caller confirms, returning 204 with
+        no body. Administrator-only: a Page admin who can administer the Page
+        still cannot delete it. An unknown or invalid Page id is 404. A System
+        Page cannot be deleted (`system_page`, 409), and the current Home Page
+        cannot be deleted until another Page is made home (`home_page`, 409).
+        Deletion is final. Because the Page definition is the authority for its
+        endpoint claims, the deleted Page's manifest claims grant nothing
+        afterwards, so its endpoints fail closed.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/PageId"
+      responses:
+        "204":
+          description: The Page was deleted.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /password:
     put:

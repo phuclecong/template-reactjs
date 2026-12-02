@@ -31,6 +31,7 @@ import {
 } from "./page-endpoint-access"
 import {
   createPage,
+  deletePage,
   getPageProjection,
   listPagesForActor,
   pageAccessOf,
@@ -1831,6 +1832,19 @@ export const dataHandlers = [
     const result = await replacePageSettings(actor, id, body)
     if (!result.ok) return fail(result.code, result.message, result.status)
     return ok(result.page)
+  }),
+
+  http.delete("*/api/pages/:id", async ({ request, params }) => {
+    const actor = getAuthUser(request)
+    if (!actor) return fail("unauthorized", "Authentication required.", 401)
+    const id = pathParam(params.id)
+    if (!isPageId(id)) return fail("not_found", "Page not found.", 404)
+    // Deletion is an administrative act (ADR-0028): a Page admin who can
+    // administer the Page still cannot remove it. The service checks the
+    // remaining System/Home protections before deleting.
+    const result = await deletePage(actor, id)
+    if (!result.ok) return fail(result.code, result.message, result.status)
+    return new HttpResponse(null, { status: 204 })
   }),
 
   // ---- roles ----

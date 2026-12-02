@@ -15,6 +15,7 @@ import {
 import { AccessSettingsDialog } from "@/components/access-settings-dialog"
 import { PagesPageSkeleton } from "@/components/page-skeletons"
 import { CreatePageDialog } from "@/pages/page-admin/components/create-page-dialog"
+import { DeletePageDialog } from "@/pages/page-admin/components/delete-page-dialog"
 import { EditPageDialog } from "@/pages/page-admin/components/edit-page-dialog"
 import { hasPageComponent, hasPageManifest } from "@/pages/page-components"
 import { usePageAccess } from "@/providers/page-access"
@@ -36,6 +37,7 @@ export function PagesView() {
   const language = i18n.resolvedLanguage ?? i18n.language
   const [adminPageId, setAdminPageId] = useState<PageId | null>(null)
   const [editPageId, setEditPageId] = useState<PageId | null>(null)
+  const [deletePageId, setDeletePageId] = useState<PageId | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
 
   if (isLoading || !pages) return <PagesPageSkeleton />
@@ -45,6 +47,9 @@ export function PagesView() {
     : pages.filter((page) => page.access.administer)
   const editingPage = editPageId
     ? (pages.find((page) => page.id === editPageId) ?? null)
+    : null
+  const deletingPage = deletePageId
+    ? (pages.find((page) => page.id === deletePageId) ?? null)
     : null
 
   return (
@@ -84,6 +89,14 @@ export function PagesView() {
             const permissions = settings?.permissions ?? []
             const componentAvailable = hasPageComponent(summary.id)
             const manifestAvailable = hasPageManifest(summary.id)
+            // Deletion is Administrator-only; the API rejects System Pages
+            // and the current Home Page, so the action is disabled with the
+            // reason rather than hidden.
+            const deleteBlockedReason = summary.system
+              ? t("pages.delete.blocked.systemPage")
+              : summary.isHome
+                ? t("pages.delete.blocked.currentHome")
+                : null
             return (
               <TableRow key={summary.id}>
                 <TableCell>{title}</TableCell>
@@ -135,29 +148,50 @@ export function PagesView() {
                 </TableCell>
                 <TableCell>
                   {summary.access.administer ? (
-                    <div className="flex items-center gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        aria-label={t("pages.edit.actionFor", {
-                          page: title,
-                        })}
-                        onClick={() => setEditPageId(summary.id)}
-                      >
-                        {t("pages.edit.action")}
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        aria-label={t("pages.manageAccess", {
-                          page: title,
-                        })}
-                        onClick={() => setAdminPageId(summary.id)}
-                      >
-                        {t("pages.manage")}
-                      </Button>
+                    <div className="flex flex-col items-start gap-1">
+                      <div className="flex items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          aria-label={t("pages.edit.actionFor", {
+                            page: title,
+                          })}
+                          onClick={() => setEditPageId(summary.id)}
+                        >
+                          {t("pages.edit.action")}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          aria-label={t("pages.manageAccess", {
+                            page: title,
+                          })}
+                          onClick={() => setAdminPageId(summary.id)}
+                        >
+                          {t("pages.manage")}
+                        </Button>
+                        {isAdministrator ? (
+                          <Button
+                            type="button"
+                            variant="destructive"
+                            size="sm"
+                            aria-label={t("pages.delete.actionFor", {
+                              page: title,
+                            })}
+                            disabled={deleteBlockedReason !== null}
+                            onClick={() => setDeletePageId(summary.id)}
+                          >
+                            {t("pages.delete.action")}
+                          </Button>
+                        ) : null}
+                      </div>
+                      {isAdministrator && deleteBlockedReason !== null ? (
+                        <span className="text-xs text-muted-foreground">
+                          {deleteBlockedReason}
+                        </span>
+                      ) : null}
                     </div>
                   ) : null}
                 </TableCell>
@@ -180,6 +214,10 @@ export function PagesView() {
           onClose={() => setEditPageId(null)}
         />
       ) : null}
+      <DeletePageDialog
+        page={deletingPage}
+        onClose={() => setDeletePageId(null)}
+      />
       {createOpen ? (
         <CreatePageDialog onClose={() => setCreateOpen(false)} />
       ) : null}
