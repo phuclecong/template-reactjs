@@ -16,8 +16,8 @@ import {
 type RetryableLazyProps<C extends AnyComponent> = {
   /** Stable dynamic import (for example an entry in a loader map). */
   loader: () => Promise<ChunkModule<C>>
-  /** Props forwarded to the lazily loaded component. */
-  props: ComponentProps<C>
+  /** Props forwarded to the lazily loaded component; omitted when it takes none. */
+  props?: ComponentProps<C>
   /** Suspense fallback; overlays may render nothing rather than a skeleton. */
   fallback?: ReactNode
 }
@@ -33,7 +33,7 @@ type RetryableLazyProps<C extends AnyComponent> = {
  */
 export function RetryableLazy<C extends AnyComponent>({
   loader,
-  props,
+  props = {} as ComponentProps<C>,
   fallback = null,
 }: RetryableLazyProps<C>) {
   const [Component, setComponent] = useState(() => lazyWithRetry(loader))

@@ -77,7 +77,7 @@ describe("pageRoutes", () => {
     isDirectory: () => true,
   })
 
-  it("measures every Page implementation directory and skips app surfaces", () => {
+  it("measures every Page component directory and skips app surfaces", () => {
     const entries = [
       "auth",
       "dashboard",

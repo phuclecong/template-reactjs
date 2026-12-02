@@ -7,7 +7,7 @@ import type { AnyComponent, ChunkModule } from "@/utils/lazy-with-retry"
  *
  * The directory name is the slug, so `src/pages/tasks/index.tsx` implements the
  * Page whose definition has id `tasks`. Only directories that hold Page
- * implementations are included; the auth, no-access, page-admin, and profile
+ * components are included; the auth, no-access, page-admin, and profile
  * directories are application surfaces, not Pages.
  *
  * `import.meta.glob` keeps the imports lazy: merely importing this module
@@ -16,7 +16,7 @@ import type { AnyComponent, ChunkModule } from "@/utils/lazy-with-retry"
  * exact module the route will render.
  */
 
-/** Directories under `src/pages` that are not Page implementations. */
+/** Directories under `src/pages` that are not Page components. */
 const NON_PAGE_DIRECTORIES = new Set([
   "auth",
   "no-access",
@@ -55,15 +55,10 @@ function slugFromGlobKey(key: string): string | null {
   return match?.[1] ?? null
 }
 
-/** Every Page slug with a component in this build. */
-export const PAGE_COMPONENT_SLUGS: ReadonlySet<string> = new Set(
-  Object.keys(pageModuleLoaders)
-)
-
 /**
- * Page slugs with a `page.config.ts` manifest in this build. Manifests are
- * added by the endpoint-claims work; this module only reports presence so the
- * Pages table can gate publishing on the build (ADR-0028).
+ * Page slugs with a `page.config.ts` manifest in this build. This module only
+ * reports presence so the Pages table can gate publishing on the build
+ * (ADR-0028); the endpoint claims themselves are generated into the API.
  */
 export const PAGE_MANIFEST_SLUGS: ReadonlySet<string> = new Set(
   Object.keys(pageManifestLoaders)
@@ -110,4 +105,25 @@ export function loadPageComponent(slug: string): Promise<ChunkModule<AnyComponen
     }
     return { default: component }
   })
+}
+
+const pageComponentLoaders = new Map<
+  string,
+  () => Promise<ChunkModule<AnyComponent>>
+>()
+
+/**
+ * Returns the stable loader for a Page component. `RetryableLazy` requires a
+ * stable `loader` identity, so the route must not hand it a fresh closure on
+ * every render; this cache returns the same function per slug.
+ */
+export function pageComponentLoader(
+  slug: string
+): () => Promise<ChunkModule<AnyComponent>> {
+  let loader = pageComponentLoaders.get(slug)
+  if (!loader) {
+    loader = () => loadPageComponent(slug)
+    pageComponentLoaders.set(slug, loader)
+  }
+  return loader
 }

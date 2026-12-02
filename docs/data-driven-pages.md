@@ -3,8 +3,8 @@
 Pages are top-level destinations in the authenticated App shell. Their
 definitions live in the database (the in-memory mock in this template), so an
 Administrator can create, retire, and reorder destinations without editing the
-router or the sidebar. The implementation of a Page still ships in code: a
-browser cannot load a component that did not exist at build time.
+router or the sidebar. The Page component still ships in code: a browser cannot
+load a component that did not exist at build time.
 
 ADR-0028 records the decision. The vocabulary below matches
 [`GLOSSARY.md`](../GLOSSARY.md).
@@ -21,7 +21,7 @@ Custom Pages include the template's seeded Dashboard and Tasks. "Custom" means
 
 ## Operator workflow
 
-A Page definition and its implementation ship on different clocks: the
+A Page definition and its Page component ship on different clocks: the
 definition is data, the component is a build artifact.
 
 1. **Create the Draft Page.** In `/pages`, choose **New Page** and set the slug
@@ -88,8 +88,8 @@ slug. A Page with no section is routable but absent from navigation.
 apps/web/src/pages/<slug>/index.tsx
 ```
 
-The directory name is the slug. Only directories that implement a Page are
-included; `auth`, `no-access`, `page-admin`, and `profile` are application
+The directory name is the slug. Only directories that contain a Page component
+are included; `auth`, `no-access`, `page-admin`, and `profile` are application
 surfaces, not Pages. Components load lazily, and intent prefetch warms the exact
 chunk the route will render.
 
@@ -129,7 +129,9 @@ pnpm --filter @workspace/api generate:page-endpoints  # write the artifact
 pnpm --filter @workspace/api check:page-endpoints     # fail if it is stale
 ```
 
-Commit the regenerated artifact whenever a manifest changes.
+Commit the regenerated artifact whenever a manifest changes. The API package's
+`build` script runs the check, so `pnpm build` (turbo) fails on a stale artifact
+or on any manifest validation error instead of shipping drifted claims.
 
 ### Endpoint authorization
 
@@ -146,6 +148,10 @@ unguarded. The claim-coverage test
 (`packages/api/test/page-endpoint-coverage.test.ts`) enumerates manifest claims
 against the OpenAPI paths and checks that shared endpoints are guarded, but a
 missing call inside a handler remains a review risk.
+
+The test also surfaced `GET /api/tasks/{id}` as a previously unguarded
+operation; #158 closed it with the handler above and the Tasks manifest claim,
+so that change removes an authorization gap rather than widening the spec.
 
 **Shared endpoints keep OR semantics.** The User catalogue, Role catalogue, and
 live channel are reachable when either the System guard or a matching Custom

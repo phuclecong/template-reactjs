@@ -15,7 +15,7 @@ The category is stored as `system: boolean`. Slugs for the five seeded Pages sta
 
 ### Page definition
 
-A Page record owns its stable slug (immutable, lowercase kebab-case, unique), category, status, per-locale `title` and optional `description` (`en` required, `vi` falls back to `en`), an allowlisted icon name, sidebar `section` (`manage` or `preferences`, nullable), `order`, `isHome`, access mode, Page admins, Page permissions, and audit fields. The five seeds migrate to this shape with their current access settings; all five start published, and Dashboard is `isHome`.
+A Page definition owns its stable slug (immutable, lowercase kebab-case, unique), category, status, per-locale `title` and optional `description` (`en` required, `vi` falls back to `en`), an allowlisted icon name, sidebar `section` (`manage` or `preferences`, nullable), `order`, `isHome`, access mode, Page admins, Page permissions, and audit fields. The five seeds migrate to this shape with their current access settings; all five start published, and Dashboard is `isHome`.
 
 Navigation is derived from the database. A Page whose `section` is null is routable but absent from navigation. `order` ties are broken by slug.
 

@@ -3,12 +3,12 @@ import { persist } from "@msw/data/extensions/persist"
 
 import { ADMIN_ROLE_ID, MEMBER_ROLE_ID } from "./policy"
 import {
-  pageRecordSchema,
+  storedPageDefinitionSchema,
   resetTokenRecordSchema,
   roleRecordSchema,
   taskRecordSchema,
   userRecordSchema,
-  type PageRecord,
+  type StoredPageDefinition,
   type RoleRecord,
   type TaskPriority,
   type TaskStatus,
@@ -51,7 +51,7 @@ export const resetTokens = new Collection({
  * these on reload instead of hydrating stale definitions from localStorage.
  */
 export const pages = new Collection({
-  schema: pageRecordSchema,
+  schema: storedPageDefinitionSchema,
 })
 
 // A record as stored by @msw/data: the schema shape plus internal symbol keys.
@@ -239,13 +239,13 @@ const PAGE_SEED_TIMESTAMP = "2026-06-01T00:00:00.000Z"
  * Administrator round-trip note in the design for why it is stored despite
  * Administrators being implicit everywhere.
  */
-export function pageSeeds(): PageRecord[] {
+export function pageSeeds(): StoredPageDefinition[] {
   const admin = [{ type: "role", id: ADMIN_ROLE_ID }] as const
   const memberView = [
     { type: "role", id: MEMBER_ROLE_ID, level: "view" },
   ] as const
 
-  const seeds: PageRecord[] = [
+  const seeds: StoredPageDefinition[] = [
     {
       id: "dashboard",
       system: false,
@@ -341,7 +341,7 @@ export function pageSeeds(): PageRecord[] {
   return seeds
 }
 
-/** Ensures the Page seeds exist without overwriting any stored Page record. */
+/** Ensures the Page seeds exist without overwriting any stored Page definition. */
 export async function ensureSeedPages(): Promise<void> {
   for (const seed of pageSeeds()) {
     if (!pages.findFirst((query) => query.where({ id: seed.id }))) {

@@ -3912,6 +3912,7 @@ function homeSummary(
     view: boolean
     isHome: boolean
     status: "draft" | "published"
+    section: "manage" | "preferences" | null
     order: number
   }> = {}
 ) {
@@ -3920,6 +3921,8 @@ function homeSummary(
     access: { view: overrides.view ?? true },
     isHome: overrides.isHome ?? false,
     status: overrides.status ?? ("published" as const),
+    section:
+      overrides.section === undefined ? ("manage" as const) : overrides.section,
     order: overrides.order ?? 0,
   }
 }
@@ -3957,14 +3960,49 @@ describe("resolveHomePageId", () => {
       resolveHomePageId([homeSummary("dashboard", { view: false, isHome: true })])
     ).toBeNull()
   })
+
+  it("keeps a section-less Home Page but never falls back to a section-less Page", () => {
+    expect(
+      resolveHomePageId([
+        homeSummary("dashboard", { section: null, isHome: true }),
+        homeSummary("hidden-tool", { section: null, order: 0 }),
+        homeSummary("tasks", { order: 9 }),
+      ])
+    ).toBe("dashboard")
+
+    // Dashboard is not viewable, so home must skip the section-less Page even
+    // though it sorts first by order.
+    expect(
+      resolveHomePageId([
+        homeSummary("dashboard", {
+          section: null,
+          isHome: true,
+          view: false,
+        }),
+        homeSummary("hidden-tool", { section: null, order: 0 }),
+        homeSummary("tasks", { order: 9 }),
+      ])
+    ).toBe("tasks")
+  })
+
+  it("orders the fallback by sidebar section before order then slug", () => {
+    expect(
+      resolveHomePageId([
+        homeSummary("dashboard", { section: null, isHome: true, view: false }),
+        homeSummary("settings", { section: "preferences", order: 0 }),
+        homeSummary("tasks", { section: "manage", order: 5 }),
+        homeSummary("roles", { section: "manage", order: 5 }),
+      ])
+    ).toBe("roles")
+  })
 })
 
 /**
- * Creates a Page record directly in the in-memory collection. Pages seeded
+ * Creates a Page definition directly in the in-memory collection. Pages seeded
  * through `/pages` creation arrive in a later ticket, so the visibility rules
- * are exercised here with the same record shape the API reads.
+ * are exercised here with the same definition shape the API reads.
  */
-async function createPageRecord(
+async function createPageDefinition(
   overrides: Partial<{
     id: string
     status: "draft" | "published"
@@ -4169,12 +4207,12 @@ describe("pages", () => {
   })
 
   it("lists published Pages to a regular User and no drafts", async () => {
-    await createPageRecord({
+    await createPageDefinition({
       id: "custom-report",
       status: "published",
       order: 7,
     })
-    await createPageRecord({ id: "secret-draft", status: "draft", order: 8 })
+    await createPageDefinition({ id: "secret-draft", status: "draft", order: 8 })
 
     const bob = await login("bob@example.com", "bobpass")
     const res = await api("/api/pages", { token: bob.accessToken })
@@ -4212,13 +4250,13 @@ describe("pages", () => {
       strict: true,
     })
 
-    await createPageRecord({
+    await createPageDefinition({
       id: "member-draft",
       status: "draft",
       order: 6,
       admins: [{ type: "user", id: "usr_member" }],
     })
-    await createPageRecord({
+    await createPageDefinition({
       id: "other-draft",
       status: "draft",
       order: 5,
@@ -4269,13 +4307,13 @@ describe("pages", () => {
   })
 
   it("lists every Page including drafts to an Administrator in navigation order", async () => {
-    await createPageRecord({
+    await createPageDefinition({
       id: "member-draft",
       status: "draft",
       order: 6,
       admins: [{ type: "user", id: "usr_member" }],
     })
-    await createPageRecord({
+    await createPageDefinition({
       id: "other-draft",
       status: "draft",
       order: 5,
@@ -4562,7 +4600,7 @@ describe("pages", () => {
     ).toBe(403)
   })
 
-  it("lets a sole Page admin transfer responsibility and rejects zero admins", async () => {
+  it("lets a sole Page admin transfer responsibility and locks the Administrator Role", async () => {
     const member = await login("member@example.com", "memberpass")
     const bob = await login("bob@example.com", "bobpass")
     const tasksPage = pages.findFirst((query) => query.where({ id: "tasks" }))
@@ -4586,12 +4624,28 @@ describe("pages", () => {
       },
     })
     expect(transfer.status).toBe(200)
+    // The Administrator Role is always stored, even when omitted from the body.
+    const transferred = (await transfer.json()) as {
+      admins: Array<{ type: string; id: string }>
+    }
+    expect(transferred.admins).toEqual([
+      { type: "role", id: "rol_admin", name: "Administrator", status: "active" },
+      { type: "user", id: "usr_bob", name: expect.any(String) },
+    ])
     expect(
       (await api("/api/pages/tasks", { token: bob.accessToken })).status
     ).toBe(200)
     expect(
       (await api("/api/pages/tasks", { token: member.accessToken })).status
     ).toBe(403)
+
+    // A save that omits the locked Administrator Role still stores it.
+    expect(
+      pages.findFirst((query) => query.where({ id: "tasks" }))?.admins
+    ).toEqual([
+      { type: "role", id: "rol_admin" },
+      { type: "user", id: "usr_bob" },
+    ])
 
     // A save that leaves zero Page admins is rejected and leaves the record.
     const empty = await api("/api/pages/tasks", {
@@ -4604,7 +4658,10 @@ describe("pages", () => {
       "last_page_admin"
     )
     expect(pages.findFirst((query) => query.where({ id: "tasks" }))?.admins).toEqual(
-      [{ type: "user", id: "usr_bob" }]
+      [
+        { type: "role", id: "rol_admin" },
+        { type: "user", id: "usr_bob" },
+      ]
     )
   })
 
@@ -4885,7 +4942,7 @@ describe("pages", () => {
     expect(body.failed).toContainEqual({ id: "rol_sole_a", reason: "page_admin" })
     expect(roles.findFirst((query) => query.where({ id: "rol_sole_a" }))).toBeTruthy()
     expect(roles.findFirst((query) => query.where({ id: "rol_free" }))).toBeUndefined()
-    // The blocked Role's Page record is untouched.
+    // The blocked Role's Page definition is untouched.
     expect(pages.findFirst((query) => query.where({ id: "tasks" }))?.admins).toEqual([
       { type: "role", id: "rol_sole_a" },
     ])

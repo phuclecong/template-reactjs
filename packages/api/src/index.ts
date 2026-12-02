@@ -73,7 +73,7 @@ export {
 } from "./page-access"
 export { endpointAllows, requireEndpoint } from "./page-endpoint-access"
 export type {
-  EndpointGuard,
+  ActorGuard,
   EndpointRequestTarget,
 } from "./page-endpoint-access"
 export type {
@@ -91,7 +91,7 @@ export type {
   PageId,
   PagePermissionLevel,
   PagePermissionRef,
-  PageRecordShape,
+  PageAccessFields,
   PageSubjectRef,
   PageSubjectType,
 } from "./page-access"

@@ -30,8 +30,12 @@ export interface EndpointRequestTarget {
   path: string
 }
 
-/** The result shape shared with the static Page guards. */
-export type EndpointGuard = { actor: UserEntity } | { response: Response }
+/**
+ * The result shared by every Page guard: the authenticated actor, or the
+ * response that denies the request. Static System Page guards and endpoint
+ * claims both narrow this one shape.
+ */
+export type ActorGuard = { actor: UserEntity } | { response: Response }
 
 function unauthorized(): Response {
   return Response.json(
@@ -133,7 +137,7 @@ export function requireEndpoint(
   request: Request,
   target: EndpointRequestTarget,
   requiredLevel: EndpointLevel
-): EndpointGuard {
+): ActorGuard {
   const actor = getUserByAccessToken(bearerToken(request))
   if (!actor) return { response: unauthorized() }
   if (!endpointAllows(actor, target, requiredLevel)) {

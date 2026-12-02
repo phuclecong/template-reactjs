@@ -425,9 +425,10 @@ test("an Administrator sees every Page and its implementation state in the Pages
   await expect(tasksRow.getByText("Manifest: Available")).toBeVisible()
   await expect(tasksRow.getByText("Public")).toBeVisible()
   const usersRow = table.getByRole("row", { name: /Users/ })
-  await expect(usersRow.getByText("Component: Available")).toBeVisible()
-  // System Pages keep static guards instead of a Page manifest.
-  await expect(usersRow.getByText("Manifest: Missing")).toBeVisible()
+  // System Pages have no Page manifest; the table reports their static guards
+  // instead of a missing component or manifest.
+  await expect(usersRow.getByText("System guards")).toBeVisible()
+  await expect(usersRow.getByText(/Manifest:/)).toHaveCount(0)
 
   await page
     .getByRole("button", { name: "Manage access for Dashboard" })

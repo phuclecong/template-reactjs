@@ -29,6 +29,11 @@ interface StaticGuard {
   shared?: boolean
 }
 
+// `GET /api/tasks/{id}` (the Tasks manifest claim plus its handler) was added
+// by #158 to close a previously unguarded OpenAPI operation that this coverage
+// test surfaced. It exists to remove that authorization hole, not as new
+// product scope.
+
 const STATIC_GUARDS: readonly StaticGuard[] = [
   // Authentication. Public operations authorize through their own credential
   // (password, Google ID token, or refresh token).

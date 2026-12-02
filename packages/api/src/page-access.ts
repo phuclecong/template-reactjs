@@ -17,7 +17,7 @@ export type {
   PageSubjectType,
 } from "./page-definition"
 
-/** A subject reference as stored on a Page record or sent in a save request. */
+/** A subject reference as stored on a Page definition or sent in a save request. */
 export interface PageSubjectRef {
   type: PageSubjectType
   id: string
@@ -33,8 +33,8 @@ export interface PagePermissionRef extends PageSubjectRef {
   level: PagePermissionLevel
 }
 
-/** The stored shape of a Page record (server and client agree on it). */
-export interface PageRecordShape {
+/** The access fields of a stored Page definition (server and client agree). */
+export interface PageAccessFields {
   id: PageId
   system: boolean
   status: PageStatus
@@ -84,7 +84,7 @@ export interface PageAccessActor {
  * by {@link effectivePageAccess}; this helper is the pure admin-list check.
  */
 export function isPageAdmin(
-  page: Pick<PageRecordShape, "admins">,
+  page: Pick<PageAccessFields, "admins">,
   actor: PageAccessActor,
   isRoleActive: (roleId: string) => boolean
 ): boolean {
@@ -109,7 +109,7 @@ export function isPageAdmin(
  * Inactive Roles contribute nothing.
  */
 export function effectivePageAccess(
-  page: Pick<PageRecordShape, "accessMode" | "admins" | "permissions">,
+  page: Pick<PageAccessFields, "accessMode" | "admins" | "permissions">,
   actor: PageAccessActor,
   isRoleActive: (roleId: string) => boolean
 ): EffectivePageAccess {
@@ -150,14 +150,22 @@ export interface PageAccessSummaryLike {
   access: Pick<EffectivePageAccess, "view">
   isHome: boolean
   status: PageStatus
+  section: PageSection | null
   order: number
+}
+
+/** Sidebar section order: `manage` before `preferences` (ADR-0028). */
+const SECTION_RANK: Record<PageSection, number> = {
+  manage: 0,
+  preferences: 1,
 }
 
 /**
  * The resolved post-login / No-access destination (ADR-0014, ADR-0028): the
  * `isHome` Page when it is published and viewable, otherwise the first
- * published, viewable Page in navigation order (`order`, then slug), otherwise
- * null (no accessible Page).
+ * published, viewable Page **in navigation** (a navigation Page has a section)
+ * ordered by section, then `order`, then slug. The Home Page itself may be
+ * section-less; only the fallback is restricted to navigation Pages.
  */
 export function resolveHomePageId(
   summaries: ReadonlyArray<PageAccessSummaryLike>
@@ -169,7 +177,19 @@ export function resolveHomePageId(
   if (home) return home.id
 
   const fallback = summaries
-    .filter((summary) => summary.status === "published" && summary.access.view)
-    .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
+    .filter(
+      (
+        summary
+      ): summary is PageAccessSummaryLike & { section: PageSection } =>
+        summary.status === "published" &&
+        summary.access.view &&
+        summary.section !== null
+    )
+    .sort(
+      (a, b) =>
+        SECTION_RANK[a.section] - SECTION_RANK[b.section] ||
+        a.order - b.order ||
+        a.id.localeCompare(b.id)
+    )
   return fallback[0]?.id ?? null
 }

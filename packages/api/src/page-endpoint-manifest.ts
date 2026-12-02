@@ -8,19 +8,23 @@
  * and the generator's pure validation tests can all load it.
  */
 
+import {
+  PAGE_ENDPOINT_METHODS,
+  type PageEndpointLevel,
+} from "./page-definition"
+
+export type {
+  PageEndpointClaim,
+  PageEndpointLevel,
+  PageEndpointMethod,
+  PageManifest,
+} from "./page-definition"
+
 /** The level a Page grants for an endpoint. `edit` implies `view`. */
-export type EndpointLevel = "view" | "edit"
+export type EndpointLevel = PageEndpointLevel
 
 /** The HTTP verbs a manifest may claim. */
-export const HTTP_METHODS = [
-  "GET",
-  "POST",
-  "PUT",
-  "PATCH",
-  "DELETE",
-  "HEAD",
-  "OPTIONS",
-] as const
+export const HTTP_METHODS = PAGE_ENDPOINT_METHODS
 
 export type HttpMethod = (typeof HTTP_METHODS)[number]
 

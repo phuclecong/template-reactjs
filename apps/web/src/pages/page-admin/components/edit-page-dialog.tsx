@@ -36,32 +36,13 @@ import {
 import { usePageAccess } from "@/providers/page-access"
 import { apiUrl } from "@/utils/api-url"
 import { describeError, errorCode } from "@/utils/http-error"
+import { translatePageError } from "@/utils/page-errors"
 
 type Page = components["schemas"]["Page"]
 type PageSummary = components["schemas"]["PageSummary"]
 type PageUpdateRequest = components["schemas"]["PageUpdateRequest"]
 
 type UpdateAction = "metadata" | "publish" | "unpublish" | "home"
-
-function translateUpdateError(
-  t: ReturnType<typeof useTranslation>["t"],
-  code: string | undefined
-): string {
-  switch (code) {
-    case "forbidden":
-      return t("pages.edit.errors.forbidden")
-    case "system_page":
-      return t("pages.edit.errors.system_page")
-    case "home_page":
-      return t("pages.edit.errors.home_page")
-    case "page_not_published":
-      return t("pages.edit.errors.page_not_published")
-    case "not_found":
-      return t("pages.edit.errors.not_found")
-    default:
-      return t("pages.edit.errors.invalid_page_update")
-  }
-}
 
 /**
  * The Edit Page dialog (ADR-0028). An Administrator or one of the Page's Page
@@ -144,11 +125,11 @@ export function EditPageDialog({
       notify?.({ type: "success", message: successMessage })
       onClose()
     } catch (error) {
-      const code = errorCode(error)
-      setFormError(translateUpdateError(t, code))
+      const message = translatePageError(t, "update", errorCode(error))
+      setFormError(message)
       notify?.({
         type: "error",
-        message: translateUpdateError(t, code),
+        message,
         description: describeError(error) ?? undefined,
       })
     }

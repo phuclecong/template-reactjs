@@ -13,28 +13,14 @@
  * that exists only to type-check the declaration.
  */
 
-export type PageEndpointMethod =
-  | "GET"
-  | "POST"
-  | "PUT"
-  | "PATCH"
-  | "DELETE"
-  | "HEAD"
-  | "OPTIONS"
+import type { PageManifest } from "@workspace/api/page-definition"
 
-export type PageEndpointLevel = "view" | "edit"
-
-export interface PageEndpointClaim {
-  method: PageEndpointMethod
-  /** An absolute API path; `{id}` or `:id` segments are wildcards. */
-  path: string
-  level: PageEndpointLevel
-}
-
-export interface PageManifest {
-  slug: string
-  endpoints: readonly PageEndpointClaim[]
-}
+export type {
+  PageEndpointClaim,
+  PageEndpointLevel,
+  PageEndpointMethod,
+  PageManifest,
+} from "@workspace/api/page-definition"
 
 /**
  * Declares a Page manifest. Returns its argument unchanged so the runtime

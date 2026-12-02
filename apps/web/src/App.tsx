@@ -12,7 +12,7 @@ import { Providers } from "@/providers"
 import { ProtectedRoute, RedirectIfAuthed } from "@/routes/protected-route"
 import { AppShellLayout } from "@/routes/app-shell-layout"
 import {
-  DynamicPageRoute,
+  GovernedPageRoute,
   HomeRedirect,
   PagesAdminRoute,
 } from "@/routes/page-guard"
@@ -111,7 +111,7 @@ export function App() {
                 {/* One governed catch-all for every data-driven Page. The
                     explicit routes above win by ranking, so `/`, `/pages`, and
                     `/profile` never resolve as Pages. */}
-                <Route path=":slug/*" element={<DynamicPageRoute />} />
+                <Route path=":slug/*" element={<GovernedPageRoute />} />
               </Route>
             </Route>
           </Routes>

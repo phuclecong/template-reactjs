@@ -32,6 +32,25 @@ type PageSummary = components["schemas"]["PageSummary"]
  * On logout it clears the snapshot and removes the query so a stale session
  * never reports the previous User's access.
  */
+type PageSubjectOptions = NonNullable<
+  PageSummary["settings"]
+>["subjectOptions"]
+
+const EMPTY_PAGE_SUBJECT_OPTIONS: PageSubjectOptions = { users: [], roles: [] }
+
+/**
+ * The User/Role candidates for a Page subject picker. Creation has no Page of
+ * its own yet, so it reuses the `subjectOptions` carried by any Page in the
+ * shared snapshot; the API projects the same catalogue for every Page admin.
+ */
+export function usePageSubjectOptions(): PageSubjectOptions {
+  const { pages } = usePageAccess()
+  return useMemo(() => {
+    const withSettings = pages?.find((page) => page.settings !== null)
+    return withSettings?.settings?.subjectOptions ?? EMPTY_PAGE_SUBJECT_OPTIONS
+  }, [pages])
+}
+
 export function usePageAccess() {
   const queryClient = useQueryClient()
   const { data: authData, isLoading: authLoading } = useIsAuthenticated()
