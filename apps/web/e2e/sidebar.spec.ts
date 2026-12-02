@@ -2,6 +2,46 @@ import { expect, test } from "@playwright/test"
 
 import { login } from "./helpers"
 
+test("sidebar lists Pages in definition order from the database", async ({
+  page,
+}) => {
+  await login(page, "admin@example.com", "adminpass")
+
+  const nav = page.locator('[data-slot="sidebar-content"]')
+  await expect(nav.getByRole("link")).toHaveText([
+    "Tasks",
+    "Users",
+    "Roles",
+    "Pages",
+    "Settings",
+  ])
+})
+
+test("sidebar renders Page titles from the database for the active locale", async ({
+  page,
+}) => {
+  await login(page, "admin@example.com", "adminpass")
+
+  // The Page seeds carry Vietnamese titles; the governed nav translation keys
+  // are gone, so these labels can only come from the Page definitions.
+  await page.evaluate(() => {
+    window.localStorage.setItem("locale", "vi")
+    document.cookie = "locale=vi; path=/"
+  })
+  await page.reload()
+
+  const nav = page.locator('[data-slot="sidebar-content"]')
+  await expect(nav.getByRole("link", { name: "Công việc" })).toBeVisible()
+  await expect(nav.getByRole("link", { name: "Người dùng" })).toBeVisible()
+  await expect(nav.getByRole("link", { name: "Vai trò" })).toBeVisible()
+  await expect(nav.getByRole("link", { name: "Cài đặt" })).toBeVisible()
+  await expect(
+    page
+      .locator('[data-sidebar="header"]')
+      .getByRole("link", { name: "Bảng điều khiển" })
+  ).toBeVisible()
+})
+
 test("sidebar navigates between sections", async ({ page }) => {
   await login(page, "admin@example.com", "adminpass")
   await expect(page).toHaveURL(/\/dashboard$/)
@@ -38,7 +78,9 @@ test("sidebar highlights the active page", async ({ page }) => {
   await expect(page.locator("[data-active]").first()).toContainText("Users")
 })
 
-test("breadcrumb shows the shell root and the current page", async ({ page }) => {
+test("breadcrumb shows the shell root and the current page", async ({
+  page,
+}) => {
   await login(page, "admin@example.com", "adminpass")
 
   await page.getByRole("link", { name: "Tasks" }).click()
@@ -47,9 +89,10 @@ test("breadcrumb shows the shell root and the current page", async ({ page }) =>
   const breadcrumb = page.getByRole("navigation", { name: "breadcrumb" })
   await expect(breadcrumb).toContainText("Dashboard")
   await expect(breadcrumb).toContainText("Tasks")
-  await expect(
-    breadcrumb.getByRole("link", { name: "Tasks" })
-  ).toHaveAttribute("aria-current", "page")
+  await expect(breadcrumb.getByRole("link", { name: "Tasks" })).toHaveAttribute(
+    "aria-current",
+    "page"
+  )
 })
 
 test("sidebar collapses to an icon rail and persists across reload", async ({

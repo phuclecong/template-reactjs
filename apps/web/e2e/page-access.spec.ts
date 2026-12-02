@@ -90,11 +90,7 @@ async function waitForAccessSnapshot(page: Page) {
  * (ADR-0028), so a full reload would reseed them; tests therefore sign in as
  * the User under test first and apply the change in that same session.
  */
-async function setPageAccessAsAdmin(
-  page: Page,
-  pageId: string,
-  body: unknown
-) {
+async function setPageAccessAsAdmin(page: Page, pageId: string, body: unknown) {
   await page.evaluate(
     async ({ id, settings, token }) => {
       const headers = {
@@ -131,9 +127,7 @@ async function setPageAccessAsAdmin(
   // Page changes are not Live events; the shared Pages query refetches when the
   // tab becomes visible again (TanStack Query's focus manager), which is the
   // "next fetch" contract without reloading the document.
-  await page.evaluate(() =>
-    window.dispatchEvent(new Event("visibilitychange"))
-  )
+  await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")))
 }
 
 /**
@@ -359,10 +353,14 @@ test("the home route falls back to the first accessible Page when Dashboard is p
     permissions: [],
   })
 
-  // The sidebar header title becomes non-link text when Dashboard is denied.
+  // The header follows the resolved home destination: Dashboard is denied, so
+  // Tasks becomes the header Page and links to `/`.
   const header = page.locator('[data-sidebar="header"]')
-  await expect(header.getByRole("link", { name: "Dashboard" })).toHaveCount(0)
-  await expect(header.getByText("Dashboard")).toBeVisible()
+  await expect(header.getByRole("link", { name: "Tasks" })).toHaveAttribute(
+    "href",
+    "/"
+  )
+  await expect(header.getByText("Dashboard")).toHaveCount(0)
 
   // `/` resolves to the first accessible Page.
   await navigateClientSide(page, "/")
@@ -387,6 +385,10 @@ test("a member with no accessible Pages lands on the in-shell No-access page", a
   await expect(page.getByRole("link", { name: "Settings" })).toHaveCount(0)
   await expect(page.getByText("Manage")).toHaveCount(0)
   await expect(page.getByText("Preferences")).toHaveCount(0)
+  // With no accessible Page the home header has no destination to link to.
+  await expect(
+    page.locator('[data-sidebar="header"]').getByRole("link")
+  ).toHaveCount(0)
 
   await navigateClientSide(page, "/")
 
@@ -419,11 +421,15 @@ test("an Administrator uses the Pages table and a Page admin cannot reach it", a
   const table = page.getByRole("table")
   await expect(table).toBeVisible()
   for (const label of ["Dashboard", "Tasks", "Users", "Roles", "Settings"]) {
-    await expect(table.getByRole("row", { name: new RegExp(label) })).toBeVisible()
+    await expect(
+      table.getByRole("row", { name: new RegExp(label) })
+    ).toBeVisible()
   }
   await expect(page.locator("[data-active]").first()).toContainText("Pages")
 
-  await page.getByRole("button", { name: "Manage access for Dashboard" }).click()
+  await page
+    .getByRole("button", { name: "Manage access for Dashboard" })
+    .click()
   const dialog = page.getByRole("dialog")
   await expect(dialog).toBeVisible()
   await expect(
@@ -434,7 +440,12 @@ test("an Administrator uses the Pages table and a Page admin cannot reach it", a
 
   await signOut(page)
 
-  await loginExpecting(page, "member@example.com", "memberpass", /^\/dashboard$/)
+  await loginExpecting(
+    page,
+    "member@example.com",
+    "memberpass",
+    /^\/dashboard$/
+  )
   await expect(page.getByRole("link", { name: "Pages" })).toHaveCount(0)
 
   // A Page admin (not an Administrator) is never allowed into the ungoverned

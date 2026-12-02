@@ -27,11 +27,6 @@ export const en = {
     signOut: "Sign out",
     toggleSidebar: "Toggle sidebar",
     nav: {
-      dashboard: "Dashboard",
-      tasks: "Tasks",
-      users: "Users",
-      roles: "Roles",
-      settings: "Settings",
       pages: "Pages",
       profile: "Profile",
     },
@@ -511,7 +506,8 @@ export const en = {
     public: "Public",
     private: "Private",
     admins: "Page admins",
-    adminsHint: "Page admins can change this page's access settings. Keep at least one.",
+    adminsHint:
+      "Page admins can change this page's access settings. Keep at least one.",
     addAdmin: "Add",
     addAdminLabel: "Add a Page admin",
     removeAdmin: "Remove {{name}}",
