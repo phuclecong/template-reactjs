@@ -469,6 +469,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/reports/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the Reports fixture summary
+         * @description The small aggregate the `reports` fixture Page renders. Authorization follows the Page manifest claim for the `reports` Page at View level, so it fails closed while no Page definition exists.
+         */
+        get: operations["getReportsSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reports/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refresh the Reports fixture summary
+         * @description Recomputes the summary and returns it. Authorization follows the Page manifest claim for the `reports` Page at Edit level, so a View-only grant is rejected and a missing definition fails closed.
+         */
+        post: operations["refreshReports"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/pages": {
         parameters: {
             query?: never;
@@ -643,6 +683,15 @@ export interface components {
             /** @description The five busiest assignees plus Unassigned when non-empty. */
             byAssignee: components["schemas"]["DashboardAssigneeCount"][];
             /** Format: date-time */
+            generatedAt: string;
+        };
+        ReportsSummary: {
+            /** @description The number of live Tasks the summary counted. */
+            totalTasks: number;
+            /**
+             * Format: date-time
+             * @description When this summary was generated.
+             */
             generatedAt: string;
         };
         /** @enum {string} */
@@ -1922,6 +1971,50 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DashboardSummary"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getReportsSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The current Reports summary. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportsSummary"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    refreshReports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The freshly generated Reports summary. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportsSummary"];
                 };
             };
             401: components["responses"]["Unauthorized"];

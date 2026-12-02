@@ -125,6 +125,11 @@ test("Publish is disabled for a Page without a component and manifest", async ({
     icon: "file-text",
   })
 
+  // The Page stays a Draft: publishing is gated on both build artifacts.
+  await expect(
+    page.getByRole("table").getByRole("row", { name: /Example/ }).getByText("Draft")
+  ).toBeVisible()
+
   const dialog = await openEdit(page, "Example")
   const publish = dialog.getByRole("button", { name: "Publish" })
   await expect(publish).toBeDisabled()

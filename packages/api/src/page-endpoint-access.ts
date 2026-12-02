@@ -21,7 +21,7 @@ import {
   endpointPatternMatches,
   type EndpointLevel,
 } from "./page-endpoint-manifest"
-import { pageAccessOf } from "./page-service"
+import { pageAccessOf, pageDefinitionExists } from "./page-service"
 import { getUserByAccessToken } from "./service"
 
 /** The endpoint a handler is authorizing: an HTTP method and request path. */
@@ -53,6 +53,45 @@ function bearerToken(request: Request): string | null {
 }
 
 /**
+ * True outside a production build. Node (the smoke tests, the API package)
+ * reports it through `NODE_ENV`; Vite reports it through `import.meta.env`.
+ * The reads are defensive so the module still bundles for either target.
+ */
+function isDevelopmentEnvironment(): boolean {
+  const nodeEnv = (
+    globalThis as { process?: { env?: { NODE_ENV?: string } } }
+  ).process?.env?.NODE_ENV
+  if (nodeEnv === "production") return false
+
+  const viteEnv = (
+    import.meta as ImportMeta & { env?: { PROD?: boolean; DEV?: boolean } }
+  ).env
+  if (viteEnv?.PROD === true) return false
+  return true
+}
+
+const warnedOrphanSlugs = new Set<string>()
+
+/** Clears the once-per-slug orphan warnings; tests reset this between cases. */
+export function resetOrphanManifestWarnings(): void {
+  warnedOrphanSlugs.clear()
+}
+
+/**
+ * Warns once per slug when a manifest claim points at a Page definition that
+ * does not exist. The database is authoritative for Page existence, so the
+ * claim is ignored and the endpoint stays closed (ADR-0028).
+ */
+function warnAboutOrphanClaim(pageSlug: string): void {
+  if (!isDevelopmentEnvironment()) return
+  if (warnedOrphanSlugs.has(pageSlug)) return
+  warnedOrphanSlugs.add(pageSlug)
+  console.warn(
+    `Page manifest "${pageSlug}" has no Page definition; its endpoint claims grant nothing (ADR-0028).`
+  )
+}
+
+/**
  * True when any matching claim's Page grants `requiredLevel` to `actor`.
  *
  * A claim declared at `edit` also satisfies a `view` requirement. The Page's
@@ -70,6 +109,15 @@ export function endpointAllows(
   return PAGE_ENDPOINTS.some((claim) => {
     if (claim.method.toUpperCase() !== method) return false
     if (!endpointPatternMatches(claim.path, target.path)) return false
+
+    // A claim only grants while its Page definition exists, so a deleted Page
+    // (or a manifest shipped before its definition) fails closed. The warning
+    // is a development aid, never a grant.
+    if (!pageDefinitionExists(claim.pageSlug)) {
+      warnAboutOrphanClaim(claim.pageSlug)
+      return false
+    }
+
     if (requiredLevel === "edit" && claim.level !== "edit") return false
 
     const access = accessOf(claim.pageSlug)

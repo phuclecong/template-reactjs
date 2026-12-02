@@ -1,10 +1,14 @@
 import { definePage } from "../page-manifest"
 
 /**
- * Reports manifest fixture. It claims no endpoints yet; #158 adds the claims
- * and handler. Its presence is what makes the `reports` Page publishable.
+ * Reports manifest fixture (ADR-0028). The Page reads its summary at view and
+ * refreshes it at edit; the API resolver enforces both levels through the
+ * shared endpoint claims.
  */
 export default definePage({
   slug: "reports",
-  endpoints: [],
+  endpoints: [
+    { method: "GET", path: "/api/reports/summary", level: "view" },
+    { method: "POST", path: "/api/reports/refresh", level: "edit" },
+  ],
 })
