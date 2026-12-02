@@ -16,11 +16,15 @@
     "./policy": "./src/policy.ts",
     "./page-access": "./src/page-access.ts",
     "./page-definition": "./src/page-definition.ts",
+    "./page-endpoint-manifest": "./src/page-endpoint-manifest.ts",
+    "./page-endpoint-access": "./src/page-endpoint-access.ts",
     "./contract": "./src/generated/api.d.ts",
     "./auth": "./src/auth.ts"
   },
   "scripts": {
     "generate:types": "openapi-typescript openapi.yaml -o src/generated/api.d.ts",
+    "generate:page-endpoints": "node scripts/generate-page-endpoints.mjs",
+    "check:page-endpoints": "node scripts/generate-page-endpoints.mjs --check",
     "view-openapi": "node scripts/view-openapi.mjs",
     "lint": "eslint",
     "format": "prettier --write \"**/*.{ts,yaml,json,md}\"",
@@ -29,8 +33,8 @@
   },
   "dependencies": {
     "@msw/data": "^1.1.8",
-    "@workspace/date-utils": "workspace:*",
     "@msw/source": "^0.7.0",
+    "@workspace/date-utils": "workspace:*",
     "msw": "^3.0.3",
     "zod": "^4.4.3"
   },
@@ -39,6 +43,7 @@
     "@workspace/eslint-config": "workspace:*",
     "@workspace/typescript-config": "workspace:*",
     "eslint": "^9",
+    "jiti": "^2.7.0",
     "openapi-typescript": "^7.13.0",
     "prettier": "^3.8.3",
     "swagger-ui-dist": "^5.34.1",

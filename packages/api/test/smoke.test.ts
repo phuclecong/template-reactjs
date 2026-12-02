@@ -4856,6 +4856,24 @@ describe("users and roles page access enforcement", () => {
     expect((await api("/api/users")).status).toBe(401)
   })
 
+  it("fails closed for the User catalogue when no Page grants it", async () => {
+    const member = await login("member@example.com", "memberpass")
+
+    // The generated Tasks manifest still claims GET /users, but a claim grants
+    // only while its Page definition exists. Remove both Pages that could
+    // grant the auxiliary read; the endpoint must deny (ADR-0028).
+    for (const id of ["users", "tasks"]) {
+      const page = pages.findFirst((query) => query.where({ id }))
+      if (!page) throw new Error(`${id} Page seed missing`)
+      pages.delete(page)
+    }
+
+    expect((await api("/api/users", { token: member.accessToken })).status).toBe(
+      403
+    )
+    expect((await api("/api/users")).status).toBe(401)
+  })
+
   it("requires Roles view or Users view for GET /roles and Roles view for a single role", async () => {
     const admin = await login("admin@example.com", "adminpass")
     const member = await login("member@example.com", "memberpass")
