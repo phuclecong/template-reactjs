@@ -78,6 +78,27 @@ export const PAGE_STATUSES = ["draft", "published"] as const
 
 export type PageStatus = (typeof PAGE_STATUSES)[number]
 
+/**
+ * Page access vocabulary (ADR-0027). Defined once here so the API guards, the
+ * web client, and the zod schemas cannot drift; `schemas.ts` uses these lists
+ * as its runtime enum validators.
+ */
+
+/** Whether a Page is open to every signed-in User or restricted. */
+export const PAGE_ACCESS_MODES = ["public", "private"] as const
+
+export type PageAccessMode = (typeof PAGE_ACCESS_MODES)[number]
+
+/** A Page permission's level; `edit` implies `view`. */
+export const PAGE_PERMISSION_LEVELS = ["view", "edit"] as const
+
+export type PagePermissionLevel = (typeof PAGE_PERMISSION_LEVELS)[number]
+
+/** A Page admin or permission holder is either a User or a Role. */
+export const PAGE_SUBJECT_TYPES = ["user", "role"] as const
+
+export type PageSubjectType = (typeof PAGE_SUBJECT_TYPES)[number]
+
 export const PAGE_TITLE_MAX = 100
 export const PAGE_DESCRIPTION_MAX = 500
 export const PAGE_ORDER_MIN = 0

@@ -4,15 +4,27 @@
     "cssBytes": 16000
   },
   "/dashboard": {
-    "jsBytes": 377345,
+    "jsBytes": 396877,
+    "cssBytes": 16000
+  },
+  "/forgot-password": {
+    "jsBytes": 303779,
     "cssBytes": 16000
   },
   "/login": {
-    "jsBytes": 298965,
+    "jsBytes": 304420,
+    "cssBytes": 16000
+  },
+  "/profile": {
+    "jsBytes": 304734,
     "cssBytes": 16000
   },
   "/register": {
-    "jsBytes": 298946,
+    "jsBytes": 304380,
+    "cssBytes": 16000
+  },
+  "/reset-password": {
+    "jsBytes": 303448,
     "cssBytes": 16000
   },
   "/roles": {

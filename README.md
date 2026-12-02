@@ -22,6 +22,7 @@ Playwright + Storybook).
 │   └── typescript-config/    # Shared tsconfig presets (base, react-library)
 ├── docs/
 │   ├── adr/                  # Architecture decision records
+│   ├── data-driven-pages.md  # Operator + developer guide to Pages
 │   └── deployment.md         # Vercel deployment guide
 ├── package.json
 ├── pnpm-workspace.yaml
@@ -68,6 +69,35 @@ pnpm dev
 with a live Task summary and Tasks, Users, and Settings pages. See
 [`apps/web/README.md`](./apps/web/README.md) for its layout, routing, auth,
 i18n, live updates, and command reference.
+
+## Pages are data-driven
+
+Pages are the top-level destinations in the authenticated app shell. Their
+definitions — slug, titles, description, icon, section, order, status, and
+access settings — live in the database, so their existence, navigation
+placement, lifecycle, and access follow the data, not a static route list. See
+[`docs/data-driven-pages.md`](./docs/data-driven-pages.md) for the full operator
+and developer guide.
+
+- **System Pages** — Users, Roles, and Settings. Always published; cannot be
+  deleted or unpublished; guarded by static API code.
+- **Custom Pages** — every other Page, including the seeded Dashboard and
+  Tasks. They may be unpublished and deleted.
+
+**Operator workflow.** Create a Draft Page in `/pages`; ship its Page component
+(`apps/web/src/pages/<slug>/index.tsx`) and Page manifest
+(`apps/web/src/pages/<slug>/page.config.ts`) in a build; regenerate the endpoint
+claims (`pnpm --filter @workspace/api generate:page-endpoints`); deploy; then
+publish. The build must contain both the component and the manifest before the
+Page can be published, and a Page without them stays a Draft.
+
+**Reserved slugs.** `dashboard`, `tasks`, `users`, `roles`, `settings`, `login`,
+`register`, `forgot-password`, `reset-password`, `profile`, `pages`, and `api`
+never resolve to a new Page and are rejected at creation.
+
+**The mock resets on reload.** Page definitions are in-memory only and are not
+persisted, so Pages created or deleted in development do not survive a reload —
+the five seeded Pages come back.
 
 ## Design system
 

@@ -20,7 +20,6 @@ const RESOURCE_PAGE: Record<string, PageId> = {
   users: "users",
   roles: "roles",
   tasks: "tasks",
-  dashboard: "dashboard",
 }
 
 /** The enforcement mapping from the spec: resource/action → Page + level. */
@@ -46,7 +45,6 @@ const RESOURCE_ACTION_LEVEL: Record<string, Record<string, "view" | "edit">> = {
     bulk: "edit",
     import: "edit",
   },
-  dashboard: { list: "view", show: "view" },
 }
 
 export const accessControlProvider: AccessControlProvider = {
