@@ -1,8 +1,12 @@
-import { beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { signToken } from "../src/auth"
 import { pages, resetDb, users } from "../src/collections"
-import { endpointAllows, requireEndpoint } from "../src/page-endpoint-access"
+import {
+  endpointAllows,
+  requireEndpoint,
+  resetOrphanManifestWarnings,
+} from "../src/page-endpoint-access"
 
 const BASE_URL = "http://localhost"
 
@@ -68,6 +72,12 @@ function deletePage(id: string): void {
 
 beforeEach(async () => {
   await resetDb()
+  resetOrphanManifestWarnings()
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllEnvs()
 })
 
 describe("requireEndpoint", () => {
@@ -163,6 +173,43 @@ describe("requireEndpoint", () => {
       "view"
     )
     expect("actor" in guard).toBe(true)
+  })
+})
+
+describe("orphan manifest claims", () => {
+  it("warns once per slug in development and fails closed", () => {
+    // The Dashboard claims stay in the generated artifact after its Page
+    // definition is deleted: the database is authoritative for existence.
+    deletePage("dashboard")
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+
+    const token = memberToken()
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const guard = requireEndpoint(
+        request("/api/dashboard/summary", token),
+        endpoint("/api/dashboard/summary"),
+        "view"
+      )
+      expect("response" in guard).toBe(true)
+      if ("response" in guard) expect(guard.response.status).toBe(403)
+    }
+
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(String(warn.mock.calls[0]?.[0])).toContain("dashboard")
+  })
+
+  it("stays silent in production builds", () => {
+    vi.stubEnv("NODE_ENV", "production")
+    deletePage("dashboard")
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+
+    const guard = requireEndpoint(
+      request("/api/dashboard/summary", memberToken()),
+      endpoint("/api/dashboard/summary"),
+      "view"
+    )
+    expect("response" in guard).toBe(true)
+    expect(warn).not.toHaveBeenCalled()
   })
 })
 

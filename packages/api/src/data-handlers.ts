@@ -1447,6 +1447,14 @@ async function importTasks(request: Request): Promise<Response> {
   return ok({ results, summary: { created, updated, failed } })
 }
 
+/**
+ * The minimal, honest summary the `reports` fixture Page returns. The Task
+ * count comes from the live store; `generatedAt` records when it was computed.
+ */
+function reportsSummary(): { totalTasks: number; generatedAt: string } {
+  return { totalTasks: tasks.all().length, generatedAt: new Date().toISOString() }
+}
+
 export const dataHandlers = [
   // ---- auth ----
   http.post("*/api/auth/register", async ({ request }) => {
@@ -1670,6 +1678,22 @@ export const dataHandlers = [
 
   http.post("*/api/tasks/import", ({ request }) => importTasks(request)),
 
+  http.get("*/api/tasks/:id", ({ request, params }) => {
+    // The Tasks manifest owns GET /api/tasks/{id} at view level.
+    const guard = requireEndpoint(
+      request,
+      { method: "GET", path: requestPath(request) },
+      "view"
+    )
+    if ("response" in guard) return guard.response
+    const id = pathParam(params.id)
+    const target = id
+      ? tasks.findFirst((query) => query.where({ id }))
+      : undefined
+    if (!target) return fail("not_found", "Task not found.", 404)
+    return ok(toPublicTask(target))
+  }),
+
   http.patch("*/api/tasks/:id", async ({ request, params }) => {
     const guard = requireEndpoint(
       request,
@@ -1756,6 +1780,30 @@ export const dataHandlers = [
     )
     if ("response" in guard) return guard.response
     return ok(summarizeTasks(tasks.all(), users.all()))
+  }),
+
+  // ---- reports ----
+  http.get("*/api/reports/summary", ({ request }) => {
+    // The reports manifest owns GET /api/reports/summary at view level.
+    const guard = requireEndpoint(
+      request,
+      { method: "GET", path: requestPath(request) },
+      "view"
+    )
+    if ("response" in guard) return guard.response
+    return ok(reportsSummary())
+  }),
+
+  http.post("*/api/reports/refresh", ({ request }) => {
+    // Refreshing writes a fresh summary, so the reports manifest claims it at
+    // edit level.
+    const guard = requireEndpoint(
+      request,
+      { method: "POST", path: requestPath(request) },
+      "edit"
+    )
+    if ("response" in guard) return guard.response
+    return ok(reportsSummary())
   }),
 
   // ---- pages ----

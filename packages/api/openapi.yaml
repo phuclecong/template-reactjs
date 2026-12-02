@@ -14,6 +14,7 @@ tags:
   - name: tasks
   - name: roles
   - name: dashboard
+  - name: reports
   - name: pages
   - name: password
   - name: events
@@ -1099,6 +1100,48 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /reports/summary:
+    get:
+      tags: [reports]
+      operationId: getReportsSummary
+      summary: Get the Reports fixture summary
+      description: >-
+        The small aggregate the `reports` fixture Page renders. Authorization
+        follows the Page manifest claim for the `reports` Page at View level, so
+        it fails closed while no Page definition exists.
+      responses:
+        "200":
+          description: The current Reports summary.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportsSummary"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /reports/refresh:
+    post:
+      tags: [reports]
+      operationId: refreshReports
+      summary: Refresh the Reports fixture summary
+      description: >-
+        Recomputes the summary and returns it. Authorization follows the Page
+        manifest claim for the `reports` Page at Edit level, so a View-only
+        grant is rejected and a missing definition fails closed.
+      responses:
+        "200":
+          description: The freshly generated Reports summary.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportsSummary"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /pages:
     get:
       tags: [pages]
@@ -1560,6 +1603,19 @@ components:
         generatedAt:
           type: string
           format: date-time
+
+    ReportsSummary:
+      type: object
+      required: [totalTasks, generatedAt]
+      properties:
+        totalTasks:
+          type: integer
+          minimum: 0
+          description: The number of live Tasks the summary counted.
+        generatedAt:
+          type: string
+          format: date-time
+          description: When this summary was generated.
 
     Status:
       type: string

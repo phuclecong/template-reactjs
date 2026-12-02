@@ -283,6 +283,11 @@ export async function removeSubjectFromAllPages(
   }
 }
 
+/** True when a Page definition (Draft or Published) exists for the slug. */
+export function pageDefinitionExists(pageId: PageId): boolean {
+  return findPage(pageId) !== undefined
+}
+
 /** Projects one stored Page, or null when no record exists for the id. */
 export function getPageProjection(pageId: PageId): PageProjection | null {
   const page = findPage(pageId)

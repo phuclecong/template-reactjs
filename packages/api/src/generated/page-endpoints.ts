@@ -13,10 +13,13 @@ export interface GeneratedPageEndpointClaim {
 export const PAGE_ENDPOINTS: readonly GeneratedPageEndpointClaim[] = [
   { pageSlug: "dashboard", method: "GET", path: "/api/dashboard/summary", level: "view" },
   { pageSlug: "dashboard", method: "GET", path: "/api/events", level: "view" },
+  { pageSlug: "reports", method: "GET", path: "/api/reports/summary", level: "view" },
+  { pageSlug: "reports", method: "POST", path: "/api/reports/refresh", level: "edit" },
   { pageSlug: "tasks", method: "DELETE", path: "/api/tasks/{id}", level: "edit" },
   { pageSlug: "tasks", method: "GET", path: "/api/events", level: "view" },
   { pageSlug: "tasks", method: "GET", path: "/api/tasks", level: "view" },
   { pageSlug: "tasks", method: "GET", path: "/api/tasks/export", level: "view" },
+  { pageSlug: "tasks", method: "GET", path: "/api/tasks/{id}", level: "view" },
   { pageSlug: "tasks", method: "GET", path: "/api/users", level: "view" },
   { pageSlug: "tasks", method: "PATCH", path: "/api/tasks/bulk", level: "edit" },
   { pageSlug: "tasks", method: "PATCH", path: "/api/tasks/{id}", level: "edit" },

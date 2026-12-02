@@ -10,6 +10,7 @@ export default definePage({
   endpoints: [
     { method: "GET", path: "/api/tasks", level: "view" },
     { method: "GET", path: "/api/tasks/export", level: "view" },
+    { method: "GET", path: "/api/tasks/{id}", level: "view" },
     { method: "POST", path: "/api/tasks", level: "edit" },
     { method: "PATCH", path: "/api/tasks/bulk", level: "edit" },
     { method: "POST", path: "/api/tasks/import", level: "edit" },

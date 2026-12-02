@@ -27,6 +27,7 @@ import {
   subscribeToTaskLiveEvents,
   type TaskLiveEvent,
 } from "../src/live-events"
+import { resetOrphanManifestWarnings } from "../src/page-endpoint-access"
 
 // The read path interprets legacy date-only records as local midnight. Pin the
 // test process to UTC so the expected instants are deterministic.
@@ -6478,5 +6479,172 @@ describe("endpoint manifest contract (#154)", () => {
     expect((await api("/api/tasks", { token: admin.accessToken })).status).toBe(
       200
     )
+  })
+})
+
+/**
+ * The `reports` fixture Page proves the complete Custom Page workflow: the
+ * manifest claims endpoints, the API creates and publishes the definition, and
+ * the shared resolver enforces the Page's View and Edit levels (ADR-0028).
+ */
+describe("custom Page endpoint workflow (#158)", () => {
+  const reportsCreateBody = {
+    slug: "reports",
+    title: { en: "Reports" },
+    description: { en: "Generated reports for the team." },
+    icon: "chart-bar",
+    section: "manage" as const,
+    order: 10,
+    accessMode: "private",
+    admins: [] as Array<{ type: "role"; id: string }>,
+    permissions: [] as Array<{
+      type: "role"
+      id: string
+      level: "view" | "edit"
+    }>,
+  }
+
+  async function createReportsPage(
+    adminToken: string,
+    overrides: Partial<typeof reportsCreateBody> = {}
+  ): Promise<void> {
+    const response = await api("/api/pages", {
+      method: "POST",
+      token: adminToken,
+      body: { ...reportsCreateBody, ...overrides },
+    })
+    expect(response.status).toBe(201)
+  }
+
+  async function publishReportsPage(adminToken: string): Promise<void> {
+    const response = await api("/api/pages/reports", {
+      method: "PATCH",
+      token: adminToken,
+      body: { status: "published" },
+    })
+    expect(response.status).toBe(200)
+  }
+
+  it("ignores a manifest without a Page definition and warns once per slug", async () => {
+    resetOrphanManifestWarnings()
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      const admin = await login("admin@example.com", "adminpass")
+
+      // The generated artifact ships the reports claims, but no definition
+      // exists until an Administrator creates one.
+      expect(
+        (await api("/api/reports/summary", { token: admin.accessToken })).status
+      ).toBe(403)
+      expect(
+        (
+          await api("/api/reports/refresh", {
+            method: "POST",
+            token: admin.accessToken,
+          })
+        ).status
+      ).toBe(403)
+
+      const reportsWarnings = warn.mock.calls.filter((call) =>
+        String(call[0]).includes("reports")
+      )
+      expect(reportsWarnings).toHaveLength(1)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it("enforces View and Edit after publishing and fails closed on deletion", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+    const member = await login("member@example.com", "memberpass")
+    const bob = await login("bob@example.com", "bobpass")
+
+    await createReportsPage(admin.accessToken, {
+      permissions: [
+        { type: "role", id: "rol_member", level: "view" },
+        // Bob holds the Manager Role in addition to Member.
+        { type: "role", id: "rol_manager", level: "edit" },
+      ],
+    })
+
+    // Before publication the Page exists, so the claims are not orphans; the
+    // access levels still apply to whatever the resolver is asked.
+    await publishReportsPage(admin.accessToken)
+
+    // Unauthenticated callers get 401 before any Page lookup.
+    expect((await api("/api/reports/summary")).status).toBe(401)
+    expect(
+      (await api("/api/reports/refresh", { method: "POST" })).status
+    ).toBe(401)
+
+    // A Member with a View permission may read, but may not refresh.
+    const memberSummary = await api("/api/reports/summary", {
+      token: member.accessToken,
+    })
+    expect(memberSummary.status).toBe(200)
+    const summary = (await memberSummary.json()) as {
+      totalTasks: number
+      generatedAt: string
+    }
+    expect(summary.totalTasks).toBeGreaterThan(0)
+    expect(Number.isNaN(Date.parse(summary.generatedAt))).toBe(false)
+    expect(
+      (
+        await api("/api/reports/refresh", {
+          method: "POST",
+          token: member.accessToken,
+        })
+      ).status
+    ).toBe(403)
+
+    // Bob holds the Member View and Manager Edit permissions; edit implies
+    // view, and the union of his Roles grants both levels.
+    expect(
+      (await api("/api/reports/summary", { token: bob.accessToken })).status
+    ).toBe(200)
+    const refreshed = await api("/api/reports/refresh", {
+      method: "POST",
+      token: bob.accessToken,
+    })
+    expect(refreshed.status).toBe(200)
+    expect(await refreshed.json()).toMatchObject({
+      totalTasks: summary.totalTasks,
+    })
+
+    // An Administrator reaches both levels without an explicit Page grant.
+    expect(
+      (await api("/api/reports/summary", { token: admin.accessToken })).status
+    ).toBe(200)
+    expect(
+      (
+        await api("/api/reports/refresh", {
+          method: "POST",
+          token: admin.accessToken,
+        })
+      ).status
+    ).toBe(200)
+
+    // Deleting the definition leaves the claims in the artifact but grants
+    // nothing, even to an Administrator: both endpoints fail closed.
+    const reportsPage = pages.findFirst(
+      (query) => query.where({ id: "reports" })
+    )
+    if (!reportsPage) throw new Error("reports Page definition missing")
+    pages.delete(reportsPage)
+
+    for (const token of [
+      member.accessToken,
+      bob.accessToken,
+      admin.accessToken,
+    ]) {
+      expect((await api("/api/reports/summary", { token })).status).toBe(403)
+      expect(
+        (await api("/api/reports/refresh", { method: "POST", token })).status
+      ).toBe(403)
+    }
+    expect((await api("/api/reports/summary")).status).toBe(401)
+    expect(
+      (await api("/api/reports/refresh", { method: "POST" })).status
+    ).toBe(401)
   })
 })
