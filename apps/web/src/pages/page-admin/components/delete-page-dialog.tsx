@@ -12,27 +12,10 @@ import { track } from "@/observability"
 import { usePageAccess } from "@/providers/page-access"
 import { apiUrl } from "@/utils/api-url"
 import { describeError, errorCode } from "@/utils/http-error"
+import { translatePageError } from "@/utils/page-errors"
 
 type Page = components["schemas"]["Page"]
 type PageSummary = components["schemas"]["PageSummary"]
-
-function translateDeleteError(
-  t: ReturnType<typeof useTranslation>["t"],
-  code: string | undefined
-): string {
-  switch (code) {
-    case "forbidden":
-      return t("pages.delete.errors.forbidden")
-    case "system_page":
-      return t("pages.delete.errors.system_page")
-    case "home_page":
-      return t("pages.delete.errors.home_page")
-    case "not_found":
-      return t("pages.delete.errors.not_found")
-    default:
-      return t("pages.delete.errors.invalid_page")
-  }
-}
 
 /**
  * Confirms and performs the Administrator-only hard delete of a Custom Page
@@ -75,7 +58,7 @@ export function DeletePageDialog({
       notify?.({ type: "success", message: t("pages.delete.success") })
       onClose()
     } catch (error) {
-      const message = translateDeleteError(t, errorCode(error))
+      const message = translatePageError(t, "delete", errorCode(error))
       notify?.({
         type: "error",
         message: t("pages.delete.failed"),

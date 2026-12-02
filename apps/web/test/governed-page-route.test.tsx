@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import i18n from "@/utils/i18n"
-import { DynamicPageRoute, PagesAdminRoute } from "@/routes/page-guard"
+import { GovernedPageRoute, PagesAdminRoute } from "@/routes/page-guard"
 
 type Summary = {
   id: string
@@ -44,6 +44,7 @@ const pageComponents = vi.hoisted(() => {
 vi.mock("@/pages/page-components", () => ({
   hasPageComponent: pageComponents.has,
   loadPageComponent: pageComponents.load,
+  pageComponentLoader: (slug: string) => () => pageComponents.load(slug),
   hasPageManifest: () => false,
   PAGE_MANIFEST_SLUGS: new Set<string>(),
 }))
@@ -72,7 +73,7 @@ function renderPageRoute(path: string) {
       <I18nextProvider i18n={i18n}>
         <LocationDisplay />
         <Routes>
-          <Route path=":slug/*" element={<DynamicPageRoute />} />
+          <Route path=":slug/*" element={<GovernedPageRoute />} />
           <Route path="/" element={<div>home route</div>} />
         </Routes>
       </I18nextProvider>
@@ -107,7 +108,7 @@ beforeEach(async () => {
   await i18n.changeLanguage("en")
 })
 
-describe("DynamicPageRoute", () => {
+describe("GovernedPageRoute", () => {
   it("paints a neutral in-shell skeleton while the access snapshot resolves", () => {
     access.isLoading = true
     access.pages = null

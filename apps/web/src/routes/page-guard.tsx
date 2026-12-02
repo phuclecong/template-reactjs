@@ -12,7 +12,7 @@ import { RetryableLazy } from "@/components/retryable-lazy"
 import { NoAccessPage } from "@/pages/no-access"
 import {
   hasPageComponent,
-  loadPageComponent,
+  pageComponentLoader,
 } from "@/pages/page-components"
 import { usePageAccess } from "@/providers/page-access"
 
@@ -32,7 +32,7 @@ import { usePageAccess } from "@/providers/page-access"
  * Nested paths under a Page resolve to that Page; explicit static routes are
  * declared as siblings and win by React Router ranking.
  */
-export function DynamicPageRoute() {
+export function GovernedPageRoute() {
   const { slug } = useParams<{ slug: string }>()
   const { isLoading, pages, getAccess } = usePageAccess()
   const { i18n } = useTranslation()
@@ -60,8 +60,7 @@ export function DynamicPageRoute() {
       // A route change reuses this component position; the key makes React
       // mount the new Page's lazy component instead of keeping the previous.
       key={page.id}
-      loader={() => loadPageComponent(page.id)}
-      props={{}}
+      loader={pageComponentLoader(page.id)}
       fallback={<PageRouteSkeleton />}
     />
   )

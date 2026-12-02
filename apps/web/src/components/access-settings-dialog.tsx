@@ -14,7 +14,6 @@ import {
   type PagePermissionLevel,
   type PageSubjectType,
 } from "@workspace/api/page-access"
-import { ADMIN_ROLE_ID } from "@workspace/api/policy"
 import { Button } from "@workspace/ui/components/button"
 import {
   Dialog,
@@ -32,8 +31,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@workspace/ui/components/select"
-import { XIcon } from "lucide-react"
-
+import {
+  PageAdminList,
+  PagePermissionList,
+  type PagePermissionListEntry,
+  type PageSubjectListEntry,
+} from "@/components/page-subject-list"
+import { isAdministratorRoleEntry } from "@/components/page-subject"
 import {
   PageSubjectPicker,
   type SubjectCandidate,
@@ -58,11 +62,6 @@ type AdminDraft = {
   id: string
   name: string
   status?: "active" | "inactive"
-}
-
-/** The seeded Administrator Role entry is the immutable owner of the Page. */
-function isAdministratorRoleEntry(admin: AdminDraft): boolean {
-  return admin.type === "role" && admin.id === ADMIN_ROLE_ID
 }
 
 function translateAccessSettingsError(
@@ -146,11 +145,8 @@ function AccessSettingsForm({ page, onClose }: { page: Page; onClose: () => void
     )
   }, [page.subjectOptions, usedKeys])
 
-  const permissionName = (permission: PermissionDraft): string =>
-    permission.name ?? permission.id
-
   const updatePermissionLevel = (
-    permission: PermissionDraft,
+    permission: PagePermissionListEntry,
     level: PagePermissionLevel
   ) => {
     setPermissions((current) =>
@@ -162,7 +158,7 @@ function AccessSettingsForm({ page, onClose }: { page: Page; onClose: () => void
     )
   }
 
-  const removePermission = (permission: PermissionDraft) => {
+  const removePermission = (permission: PagePermissionListEntry) => {
     setPermissions((current) =>
       current.filter(
         (entry) =>
@@ -186,7 +182,7 @@ function AccessSettingsForm({ page, onClose }: { page: Page; onClose: () => void
     setNewSubject(null)
   }
 
-  const removeAdmin = (admin: AdminDraft) => {
+  const removeAdmin = (admin: PageSubjectListEntry) => {
     if (isAdministratorRoleEntry(admin)) return
     setAdmins((current) =>
       current.filter(
@@ -288,36 +284,7 @@ function AccessSettingsForm({ page, onClose }: { page: Page; onClose: () => void
           <p className="text-sm text-muted-foreground">
             {t("accessSettings.adminsHint")}
           </p>
-          <ul className="flex flex-col gap-2">
-            {admins.map((admin) => (
-              <li
-                key={pageSubjectKey(admin.type, admin.id)}
-                className="flex items-center gap-2"
-              >
-                <span className="min-w-0 flex-1 truncate text-sm">
-                  {admin.name}
-                  {admin.status === "inactive" ? (
-                    <span className="ml-1 text-muted-foreground">
-                      ({t("accessSettings.inactive")})
-                    </span>
-                  ) : null}
-                </span>
-                {!isAdministratorRoleEntry(admin) ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={t("accessSettings.removeAdmin", {
-                      name: admin.name,
-                    })}
-                    onClick={() => removeAdmin(admin)}
-                  >
-                    <XIcon />
-                  </Button>
-                ) : null}
-              </li>
-            ))}
-          </ul>
+          <PageAdminList admins={admins} onRemove={removeAdmin} />
           <div className="flex items-center gap-2">
             <PageSubjectPicker
               candidates={subjectCandidates}
@@ -341,60 +308,12 @@ function AccessSettingsForm({ page, onClose }: { page: Page; onClose: () => void
             <h2 className="text-sm font-medium">
               {t("accessSettings.permissions")}
             </h2>
-            {permissions.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                {t("accessSettings.noPermissions")}
-              </p>
-            ) : (
-              <ul className="flex flex-col gap-2">
-                {permissions.map((permission) => (
-                  <li
-                    key={pageSubjectKey(permission.type, permission.id)}
-                    className="flex items-center gap-2"
-                  >
-                    <span className="min-w-0 flex-1 truncate text-sm">
-                      {permissionName(permission)}
-                    </span>
-                    <Select
-                      value={permission.level}
-                      onValueChange={(value) => {
-                        if (value === "view" || value === "edit") {
-                          updatePermissionLevel(permission, value)
-                        }
-                      }}
-                    >
-                      <SelectTrigger
-                        size="sm"
-                        aria-label={t("accessSettings.levelLabel", {
-                          name: permissionName(permission),
-                        })}
-                      >
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="view">
-                          {t("accessSettings.view")}
-                        </SelectItem>
-                        <SelectItem value="edit">
-                          {t("accessSettings.edit")}
-                        </SelectItem>
-                      </SelectContent>
-                    </Select>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={t("accessSettings.removeSubject", {
-                        name: permissionName(permission),
-                      })}
-                      onClick={() => removePermission(permission)}
-                    >
-                      <XIcon />
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <PagePermissionList
+              permissions={permissions}
+              onRemove={removePermission}
+              onLevelChange={updatePermissionLevel}
+              emptyLabel={t("accessSettings.noPermissions")}
+            />
 
             <div className="flex items-center gap-2">
               <PageSubjectPicker

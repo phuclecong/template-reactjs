@@ -613,6 +613,7 @@ export const vi: Translation = {
       available: "Có sẵn",
       missing: "Thiếu",
       line: "{{part}}: {{state}}",
+      systemGuards: "Kiểm soát hệ thống",
     },
     delete: {
       action: "Xóa",

@@ -12,6 +12,7 @@ type Summary = {
   id: string
   status: "draft" | "published"
   isHome: boolean
+  section: "manage" | "preferences" | null
   order: number
   access: { view: boolean }
 }
@@ -21,6 +22,7 @@ function page(id: string, overrides: Partial<Summary> = {}): Summary {
     id,
     status: "published",
     isHome: false,
+    section: "manage",
     order: 0,
     access: { view: true },
     ...overrides,
@@ -62,13 +64,21 @@ describe("resolvePostLoginPath", () => {
     )
   })
 
-  it("falls back to the first accessible published Page", async () => {
+  it("falls back to the first accessible published Page in navigation", async () => {
     stubPages([
-      page("dashboard", { isHome: true, order: 0, access: { view: false } }),
-      page("tasks", { order: 1 }),
-      page("users", { order: 2 }),
+      page("dashboard", {
+        isHome: true,
+        section: null,
+        order: 0,
+        access: { view: false },
+      }),
+      page("hidden-tool", { section: null, order: 0 }),
+      page("settings", { section: "preferences", order: 1 }),
+      page("tasks", { section: "manage", order: 5 }),
     ])
 
+    // Section-less Pages are not in navigation, and `manage` precedes
+    // `preferences` even when its `order` is higher.
     await expect(resolvePostLoginPath("/dashboard")).resolves.toBe("/tasks")
   })
 

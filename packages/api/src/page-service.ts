@@ -93,15 +93,8 @@ export interface PageSummaryProjection extends PageDefinitionProjection {
   settings: PageProjection | null
 }
 
-export type ReplacePageResult =
-  | { ok: true; page: PageProjection }
-  | { ok: false; status: number; code: string; message: string }
-
-export type CreatePageResult =
-  | { ok: true; page: PageProjection }
-  | { ok: false; status: number; code: string; message: string }
-
-export type UpdatePageResult =
+/** The shared result of creating, updating, or replacing a Page definition. */
+export type PageMutationResult =
   | { ok: true; page: PageProjection }
   | { ok: false; status: number; code: string; message: string }
 
@@ -398,7 +391,7 @@ export async function replacePageSettings(
   actor: UserEntity,
   pageId: PageId,
   raw: unknown
-): Promise<ReplacePageResult> {
+): Promise<PageMutationResult> {
   const stored = findPage(pageId)
   if (!stored) {
     return {
@@ -409,7 +402,7 @@ export async function replacePageSettings(
     }
   }
 
-  const invalid = (message: string): ReplacePageResult => ({
+  const invalid = (message: string): PageMutationResult => ({
     ok: false,
     status: 422,
     code: "invalid_page_settings",
@@ -447,12 +440,19 @@ export async function replacePageSettings(
     )
   )
 
-  const adminKeys = new Set<string>()
-  const admins: PageSubjectRef[] = []
+  // The Administrator Role is locked onto every Page. Inject it first so a
+  // Settings replacement can never remove the owner; a submitted duplicate is
+  // tolerated rather than rejected.
+  const injectedAdminKey = pageSubjectKey("role", ADMIN_ROLE_ID)
+  const adminKeys = new Set<string>([injectedAdminKey])
+  const admins: PageSubjectRef[] = [{ type: "role", id: ADMIN_ROLE_ID }]
   for (const entry of body.admins as unknown[]) {
-    const result = validateSubjectEntry(entry, storedAdminKeys)
+    const result = validateSubjectEntry(entry, storedAdminKeys, {
+      allowAdministratorRole: true,
+    })
     if (!result.ok) return invalid(result.message)
     const key = pageSubjectKey(result.subject.type, result.subject.id)
+    if (key === injectedAdminKey) continue
     if (adminKeys.has(key)) {
       return invalid("A subject cannot appear twice in the admins list.")
     }
@@ -582,8 +582,8 @@ function normalizeDescription(
 export async function createPage(
   actor: UserEntity,
   raw: unknown
-): Promise<CreatePageResult> {
-  const invalid = (message: string): CreatePageResult => ({
+): Promise<PageMutationResult> {
+  const invalid = (message: string): PageMutationResult => ({
     ok: false,
     status: 422,
     code: "invalid_page",
@@ -739,7 +739,7 @@ export async function updatePage(
   actor: UserEntity,
   pageId: PageId,
   raw: unknown
-): Promise<UpdatePageResult> {
+): Promise<PageMutationResult> {
   const stored = findPage(pageId)
   if (!stored) {
     return {
@@ -750,7 +750,7 @@ export async function updatePage(
     }
   }
 
-  const invalid = (message: string): UpdatePageResult => ({
+  const invalid = (message: string): PageMutationResult => ({
     ok: false,
     status: 422,
     code: "invalid_page_update",

@@ -28,6 +28,7 @@ import { publishTaskLiveEvent } from "./live-events"
 import {
   endpointAllows,
   requireEndpoint,
+  type ActorGuard,
 } from "./page-endpoint-access"
 import {
   createPage,
@@ -830,14 +831,12 @@ function isPageId(value: string | undefined): value is PageId {
   return isPageSlug(value)
 }
 
-type PageLevelGuard = { actor: UserEntity } | { response: Response }
-
 /** Enforces one of the five Pages' view or edit level for the caller. */
 function requirePageLevel(
   request: Request,
   pageId: PageId,
   level: "view" | "edit"
-): PageLevelGuard {
+): ActorGuard {
   const actor = getAuthUser(request)
   if (!actor) {
     return { response: fail("unauthorized", "Authentication required.", 401) }

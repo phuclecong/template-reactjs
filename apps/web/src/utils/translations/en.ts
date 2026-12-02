@@ -612,6 +612,7 @@ export const en = {
       available: "Available",
       missing: "Missing",
       line: "{{part}}: {{state}}",
+      systemGuards: "System guards",
     },
     delete: {
       action: "Delete",

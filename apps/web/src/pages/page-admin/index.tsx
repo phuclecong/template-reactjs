@@ -27,9 +27,9 @@ import { usePageAccess } from "@/providers/page-access"
  * carries published Pages for navigation, so non-Administrators filter it here.
  *
  * The table shows the definition the database owns — localized title and
- * description, lifecycle status, build implementation availability, and access
- * settings. Creation is Administrator-only; deletion and Home controls belong
- * to later tickets.
+ * description, lifecycle status, build component and manifest availability for
+ * Custom Pages, and access settings. Creation, deletion, and Home changes stay
+ * Administrator-only; page admins edit metadata and access for their Pages.
  */
 export function PagesView() {
   const { t, i18n } = useTranslation()
@@ -89,6 +89,9 @@ export function PagesView() {
             const permissions = settings?.permissions ?? []
             const componentAvailable = hasPageComponent(summary.id)
             const manifestAvailable = hasPageManifest(summary.id)
+            // System Pages intentionally have no manifest; their access lives
+            // in static guards, so do not report the manifest as missing.
+            const systemPage = summary.system
             // Deletion is Administrator-only; the API rejects System Pages
             // and the current Home Page, so the action is disabled with the
             // reason rather than hidden.
@@ -107,22 +110,30 @@ export function PagesView() {
                     : t("pages.status.published")}
                 </TableCell>
                 <TableCell>
-                  <span className="block">
-                    {t("pages.implementation.line", {
-                      part: t("pages.implementation.component"),
-                      state: componentAvailable
-                        ? t("pages.implementation.available")
-                        : t("pages.implementation.missing"),
-                    })}
-                  </span>
-                  <span className="block text-muted-foreground">
-                    {t("pages.implementation.line", {
-                      part: t("pages.implementation.manifest"),
-                      state: manifestAvailable
-                        ? t("pages.implementation.available")
-                        : t("pages.implementation.missing"),
-                    })}
-                  </span>
+                  {systemPage ? (
+                    <span className="text-muted-foreground">
+                      {t("pages.implementation.systemGuards")}
+                    </span>
+                  ) : (
+                    <>
+                      <span className="block">
+                        {t("pages.implementation.line", {
+                          part: t("pages.implementation.component"),
+                          state: componentAvailable
+                            ? t("pages.implementation.available")
+                            : t("pages.implementation.missing"),
+                        })}
+                      </span>
+                      <span className="block text-muted-foreground">
+                        {t("pages.implementation.line", {
+                          part: t("pages.implementation.manifest"),
+                          state: manifestAvailable
+                            ? t("pages.implementation.available")
+                            : t("pages.implementation.missing"),
+                        })}
+                      </span>
+                    </>
+                  )}
                 </TableCell>
                 <TableCell>
                   {settings ? t(`accessSettings.${settings.accessMode}`) : "—"}

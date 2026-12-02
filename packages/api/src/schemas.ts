@@ -141,8 +141,8 @@ export const dueDateWriteSchema = z
 export const dateTimeSchema = z.string().datetime({ offset: true })
 
 /**
- * A Page record (ADR-0028): the Page definition plus its access settings. The
- * definition owns identity, metadata, navigation placement, lifecycle, and
+ * A stored Page definition (ADR-0028): the definition plus its access settings.
+ * The definition owns identity, metadata, navigation placement, lifecycle, and
  * Home membership; the slug is the stable id.
  */
 export const pageSlugSchema = z.string().regex(new RegExp(PAGE_SLUG_PATTERN))
@@ -171,7 +171,7 @@ export const pagePermissionSchema = z.object({
   id: z.string(),
   level: pagePermissionLevelSchema,
 })
-export const pageRecordSchema = z.object({
+export const storedPageDefinitionSchema = z.object({
   id: pageSlugSchema,
   system: z.boolean(),
   status: pageStatusSchema,
@@ -193,7 +193,7 @@ export const pageRecordSchema = z.object({
 export type { PageAccessMode } from "./page-definition"
 export type PageSubjectRecord = z.infer<typeof pageSubjectSchema>
 export type PagePermissionRecord = z.infer<typeof pagePermissionSchema>
-export type PageRecord = z.infer<typeof pageRecordSchema>
+export type StoredPageDefinition = z.infer<typeof storedPageDefinitionSchema>
 
 export const taskRecordSchema = z.object({
   id: z.string(),

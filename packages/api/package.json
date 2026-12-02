@@ -22,6 +22,7 @@
     "./auth": "./src/auth.ts"
   },
   "scripts": {
+    "build": "node scripts/generate-page-endpoints.mjs --check",
     "generate:types": "openapi-typescript openapi.yaml -o src/generated/api.d.ts",
     "generate:page-endpoints": "node scripts/generate-page-endpoints.mjs",
     "check:page-endpoints": "node scripts/generate-page-endpoints.mjs --check",

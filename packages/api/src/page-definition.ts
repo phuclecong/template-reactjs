@@ -104,6 +104,42 @@ export const PAGE_DESCRIPTION_MAX = 500
 export const PAGE_ORDER_MIN = 0
 export const PAGE_ORDER_MAX = 999
 
+/**
+ * Page endpoint-claim vocabulary (ADR-0028), shared by the web manifests and
+ * the API's claim resolver. It lives here so a manifest can import the types
+ * without a runtime dependency on the generator or the API server.
+ */
+
+/** The HTTP verbs a manifest may claim. */
+export const PAGE_ENDPOINT_METHODS = [
+  "GET",
+  "POST",
+  "PUT",
+  "PATCH",
+  "DELETE",
+  "HEAD",
+  "OPTIONS",
+] as const
+
+export type PageEndpointMethod = (typeof PAGE_ENDPOINT_METHODS)[number]
+
+/** The level a Page grants for an endpoint. `edit` implies `view`. */
+export type PageEndpointLevel = "view" | "edit"
+
+/** One endpoint claim as declared inside a Page manifest. */
+export interface PageEndpointClaim {
+  method: PageEndpointMethod
+  /** An absolute API path; `{id}` or `:id` segments are wildcards. */
+  path: string
+  level: PageEndpointLevel
+}
+
+/** A Custom Page's endpoint manifest, declared in `page.config.ts`. */
+export interface PageManifest {
+  slug: string
+  endpoints: readonly PageEndpointClaim[]
+}
+
 /** A title with a required English value and an optional Vietnamese one. */
 export interface LocalizedText {
   en: string

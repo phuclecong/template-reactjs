@@ -39,8 +39,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@workspace/ui/components/select"
-import { XIcon } from "lucide-react"
-
+import {
+  PageAdminList,
+  PagePermissionList,
+  type PagePermissionListEntry,
+  type PageSubjectListEntry,
+} from "@/components/page-subject-list"
+import { isAdministratorRoleEntry } from "@/components/page-subject"
 import {
   PageSubjectPicker,
   type SubjectCandidate,
@@ -53,7 +58,10 @@ import {
   type PageMetadataValues,
 } from "@/pages/page-admin/components/page-metadata"
 import { PageMetadataFields } from "@/pages/page-admin/components/page-metadata-fields"
-import { usePageAccess } from "@/providers/page-access"
+import {
+  usePageAccess,
+  usePageSubjectOptions,
+} from "@/providers/page-access"
 import { apiUrl } from "@/utils/api-url"
 import { describeError, errorCode } from "@/utils/http-error"
 
@@ -84,10 +92,6 @@ function slugifyTitle(title: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
-}
-
-function isAdministratorRole(subject: { type: string; id: string }): boolean {
-  return subject.type === "role" && subject.id === ADMIN_ROLE_ID
 }
 
 type ValidationResult =
@@ -146,7 +150,7 @@ function validateCreatePage(
       accessMode: values.accessMode,
       // The Administrator Role is server-injected; it is not sent back.
       admins: values.admins
-        .filter((admin) => !isAdministratorRole(admin))
+        .filter((admin) => !isAdministratorRoleEntry(admin))
         .map((admin) => ({ type: admin.type, id: admin.id })),
       permissions:
         values.accessMode === "private"
@@ -175,14 +179,8 @@ export function CreatePageDialog({
 }) {
   const { t } = useTranslation()
   const { open: notify } = useNotification()
-  const { pages, invalidatePageAccess } = usePageAccess()
-
-  const subjectOptions = useMemo(() => {
-    const withSettings = pages?.find((page) => page.settings !== null)
-    return (
-      withSettings?.settings?.subjectOptions ?? { users: [], roles: [] }
-    )
-  }, [pages])
+  const { invalidatePageAccess } = usePageAccess()
+  const subjectOptions = usePageSubjectOptions()
 
   const [metadata, setMetadata] = useState<PageMetadataValues>({
     titleEn: "",
@@ -256,8 +254,8 @@ export function CreatePageDialog({
     setSlug(value)
   }
 
-  const removeAdmin = (admin: AdminDraft) => {
-    if (isAdministratorRole(admin)) return
+  const removeAdmin = (admin: PageSubjectListEntry) => {
+    if (isAdministratorRoleEntry(admin)) return
     setAdmins((current) =>
       current.filter(
         (entry) =>
@@ -276,7 +274,7 @@ export function CreatePageDialog({
     setNewAdmin(null)
   }
 
-  const removePermission = (permission: PermissionDraft) => {
+  const removePermission = (permission: PagePermissionListEntry) => {
     setPermissions((current) =>
       current.filter(
         (entry) =>
@@ -287,7 +285,7 @@ export function CreatePageDialog({
   }
 
   const updatePermissionLevel = (
-    permission: PermissionDraft,
+    permission: PagePermissionListEntry,
     level: PagePermissionLevel
   ) => {
     setPermissions((current) =>
@@ -453,41 +451,12 @@ export function CreatePageDialog({
 
           <Field data-invalid={Boolean(errors.accessSettings)}>
             <FieldLabel>{t("pages.create.admins")}</FieldLabel>
-            <ul className="flex flex-col gap-2">
-              {admins.map((admin) => (
-                <li
-                  key={pageSubjectKey(admin.type, admin.id)}
-                  className="flex items-center gap-2"
-                >
-                  <span className="min-w-0 flex-1 truncate text-sm">
-                    {admin.name}
-                    {admin.status === "inactive" ? (
-                      <span className="ml-1 text-muted-foreground">
-                        ({t("accessSettings.inactive")})
-                      </span>
-                    ) : null}
-                  </span>
-                  {!isAdministratorRole(admin) ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={t("accessSettings.removeAdmin", {
-                        name: admin.name,
-                      })}
-                      onClick={() => removeAdmin(admin)}
-                      disabled={isSaving}
-                    >
-                      <XIcon />
-                    </Button>
-                  ) : (
-                    <span className="text-xs text-muted-foreground">
-                      {t("pages.create.locked")}
-                    </span>
-                  )}
-                </li>
-              ))}
-            </ul>
+            <PageAdminList
+              admins={admins}
+              onRemove={removeAdmin}
+              disabled={isSaving}
+              lockedLabel={t("pages.create.locked")}
+            />
             <div className="flex items-center gap-2">
               <PageSubjectPicker
                 candidates={subjectCandidates}
@@ -510,61 +479,13 @@ export function CreatePageDialog({
           {accessMode === "private" ? (
             <Field data-invalid={Boolean(errors.accessSettings)}>
               <FieldLabel>{t("pages.create.permissions")}</FieldLabel>
-              {permissions.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  {t("accessSettings.noPermissions")}
-                </p>
-              ) : (
-                <ul className="flex flex-col gap-2">
-                  {permissions.map((permission) => (
-                    <li
-                      key={pageSubjectKey(permission.type, permission.id)}
-                      className="flex items-center gap-2"
-                    >
-                      <span className="min-w-0 flex-1 truncate text-sm">
-                        {permission.name}
-                      </span>
-                      <Select
-                        value={permission.level}
-                        onValueChange={(value) => {
-                          if (value === "view" || value === "edit") {
-                            updatePermissionLevel(permission, value)
-                          }
-                        }}
-                      >
-                        <SelectTrigger
-                          size="sm"
-                          aria-label={t("accessSettings.levelLabel", {
-                            name: permission.name,
-                          })}
-                        >
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="view">
-                            {t("accessSettings.view")}
-                          </SelectItem>
-                          <SelectItem value="edit">
-                            {t("accessSettings.edit")}
-                          </SelectItem>
-                        </SelectContent>
-                      </Select>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={t("accessSettings.removeSubject", {
-                          name: permission.name,
-                        })}
-                        onClick={() => removePermission(permission)}
-                        disabled={isSaving}
-                      >
-                        <XIcon />
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <PagePermissionList
+                permissions={permissions}
+                onRemove={removePermission}
+                onLevelChange={updatePermissionLevel}
+                disabled={isSaving}
+                emptyLabel={t("accessSettings.noPermissions")}
+              />
 
               <div className="flex items-center gap-2">
                 <PageSubjectPicker
