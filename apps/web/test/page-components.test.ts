@@ -33,8 +33,12 @@ describe("page component map", () => {
     expect(() => loadPageComponent("toString")).toThrow(/No Page component/)
   })
 
-  it("exposes no manifests until page.config.ts files ship", () => {
-    expect(PAGE_MANIFEST_SLUGS.size).toBe(0)
-    expect(hasPageManifest("dashboard")).toBe(false)
+  it("reports manifest presence from page.config.ts files", () => {
+    // Dashboard and Tasks are Custom Pages and ship manifests; the System
+    // Pages keep static guards instead.
+    expect(PAGE_MANIFEST_SLUGS).toEqual(new Set(["dashboard", "tasks"]))
+    expect(hasPageManifest("dashboard")).toBe(true)
+    expect(hasPageManifest("tasks")).toBe(true)
+    expect(hasPageManifest("users")).toBe(false)
   })
 })
