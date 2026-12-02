@@ -87,6 +87,11 @@ const STATIC_GUARDS: readonly StaticGuard[] = [
     path: "/api/pages/{id}",
     guard: "Administrator or Page admin",
   },
+  {
+    method: "DELETE",
+    path: "/api/pages/{id}",
+    guard: "Administrator only; rejects System and Home Pages",
+  },
 ]
 
 const OPENAPI_METHODS = [
