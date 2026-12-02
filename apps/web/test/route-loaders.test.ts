@@ -3,15 +3,24 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const loads = vi.hoisted(() => ({
   login: 0,
   register: 0,
-  dashboard: 0,
-  tasks: 0,
-  users: 0,
-  settings: 0,
   profile: 0,
+  pages: 0,
+}))
+
+// The five governed Pages no longer have static route modules: a link warms
+// the Page directory's lazy component instead.
+const pageComponents = vi.hoisted(() => ({
+  present: new Set(["dashboard", "tasks", "users", "roles", "settings"]),
+  load: vi.fn(async () => ({ default: () => null })),
 }))
 
 const ensureMockWorker = vi.hoisted(() => vi.fn(async () => {}))
 vi.mock("@/utils/mock-worker", () => ({ ensureMockWorker }))
+
+vi.mock("@/pages/page-components", () => ({
+  hasPageComponent: (slug: string) => pageComponents.present.has(slug),
+  loadPageComponent: pageComponents.load,
+}))
 
 function page() {
   return () => null
@@ -25,21 +34,9 @@ vi.mock("@/routes/register", () => {
   loads.register += 1
   return { RegisterPage: page() }
 })
-vi.mock("@/routes/dashboard", () => {
-  loads.dashboard += 1
-  return { DashboardPage: page() }
-})
-vi.mock("@/routes/tasks", () => {
-  loads.tasks += 1
-  return { TasksPage: page() }
-})
-vi.mock("@/routes/users", () => {
-  loads.users += 1
-  return { UsersPage: page() }
-})
-vi.mock("@/routes/settings", () => {
-  loads.settings += 1
-  return { SettingsPage: page() }
+vi.mock("@/routes/pages", () => {
+  loads.pages += 1
+  return { PagesPage: page() }
 })
 vi.mock("@/routes/profile", () => {
   loads.profile += 1
@@ -51,67 +48,61 @@ import { prefetchRoute, routeLoaders } from "@/routes/route-loaders"
 describe("route loaders", () => {
   beforeEach(() => {
     ensureMockWorker.mockClear()
+    pageComponents.load.mockClear()
   })
 
   it("does not import a route module merely by importing the loader map", () => {
-    expect(loads).toEqual({
-      login: 0,
-      register: 0,
-      dashboard: 0,
-      tasks: 0,
-      users: 0,
-      settings: 0,
-      profile: 0,
-    })
+    expect(loads).toEqual({ login: 0, register: 0, profile: 0, pages: 0 })
+    expect(pageComponents.load).not.toHaveBeenCalled()
     expect(ensureMockWorker).not.toHaveBeenCalled()
   })
 
-  it("loads only the prefetched route", async () => {
-    await prefetchRoute("/tasks")
-
-    expect(loads.tasks).toBe(1)
-    expect(loads.users).toBe(0)
-    expect(loads.settings).toBe(0)
-    expect(loads.dashboard).toBe(0)
-    expect(loads.login).toBe(0)
-    expect(loads.register).toBe(0)
-    expect(loads.profile).toBe(0)
-  })
-
-  it("prefetches the profile route chunk", async () => {
+  it("loads only the prefetched static route", async () => {
     await prefetchRoute("/profile")
 
     expect(loads.profile).toBe(1)
+    expect(loads.login).toBe(0)
+    expect(loads.register).toBe(0)
+    expect(loads.pages).toBe(0)
+    expect(pageComponents.load).not.toHaveBeenCalled()
+  })
 
-    const module = await routeLoaders["/profile"]()
-    expect(typeof module.default).toBe("function")
+  it("wraps each named static route export as the default component lazy expects", async () => {
+    const profile = await routeLoaders["/profile"]()
+
+    expect(typeof profile.default).toBe("function")
+  })
+
+  it("warms the exact Page component for a dynamic slug", async () => {
+    await prefetchRoute("/tasks")
+    await prefetchRoute("/tasks/123")
+    await prefetchRoute("/settings?tab=theme")
+
+    expect(pageComponents.load).toHaveBeenNthCalledWith(1, "tasks")
+    expect(pageComponents.load).toHaveBeenNthCalledWith(2, "tasks")
+    expect(pageComponents.load).toHaveBeenNthCalledWith(3, "settings")
+  })
+
+  it("does not load a Page component for a static route or an unknown slug", async () => {
+    await prefetchRoute("/pages")
+    await prefetchRoute("/login")
+    await prefetchRoute("/unknown")
+    await prefetchRoute("toString")
+
+    expect(pageComponents.load).not.toHaveBeenCalled()
   })
 
   it("leaves worker startup to the first /api request, not route loading", async () => {
     await prefetchRoute("/tasks")
-    await routeLoaders["/tasks"]()
+    await routeLoaders["/profile"]()
     await prefetchRoute("/login")
 
     expect(ensureMockWorker).not.toHaveBeenCalled()
   })
 
-  it("wraps each named route export as the default component lazy expects", async () => {
-    const tasks = await routeLoaders["/tasks"]()
-    const settings = await routeLoaders["/settings"]()
+  it("swallows a failed optimistic Page import", async () => {
+    pageComponents.load.mockRejectedValueOnce(new Error("offline"))
 
-    expect(typeof tasks.default).toBe("function")
-    expect(typeof settings.default).toBe("function")
-  })
-
-  it("ignores paths that have no route chunk", async () => {
-    await expect(prefetchRoute("/dashboard/unknown")).resolves.toBeUndefined()
-    await expect(prefetchRoute("toString")).resolves.toBeUndefined()
-  })
-
-  it("resolves a legacy path without loading a chunk", async () => {
-    const before = { ...loads }
-
-    await expect(prefetchRoute("/dashboard/tasks")).resolves.toBeUndefined()
-    expect(loads).toEqual(before)
+    await expect(prefetchRoute("/tasks")).resolves.toBeUndefined()
   })
 })

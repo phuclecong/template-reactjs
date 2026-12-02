@@ -233,6 +233,24 @@ export function ProfilePageSkeleton() {
   )
 }
 
+/**
+ * Neutral in-shell body while the governed catch-all resolves the slug and,
+ * after access passes, while the Page component's chunk loads. It reserves a
+ * heading and content block without revealing which Page will render.
+ */
+export function PageRouteSkeleton() {
+  const { t } = useTranslation()
+
+  return (
+    <div className="flex flex-col gap-6 p-6 text-sm">
+      <Bar height={28} width={160} />
+      <Skeleton className="h-8 w-full" aria-hidden="true" />
+      <Skeleton style={{ height: 160 }} className="w-full" aria-hidden="true" />
+      <LoadingAnnouncement label={t("common.loading")} />
+    </div>
+  )
+}
+
 /** Settings shape: a page heading and the three preference sections. */
 export function SettingsPageSkeleton() {
   const { t } = useTranslation()

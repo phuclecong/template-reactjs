@@ -1,36 +1,74 @@
-import { Navigate, Outlet, useLocation } from "react-router-dom"
+import { Navigate, Outlet, useParams } from "react-router-dom"
+import { useTranslation } from "react-i18next"
 import { Skeleton } from "@workspace/ui/components/skeleton"
+import { resolveLocalizedText } from "@workspace/api/page-definition"
 
-import { PagesPageSkeleton } from "@/components/page-skeletons"
-import { pageForPathname } from "@/pages/registry"
+import { PageNotImplemented } from "@/components/page-not-implemented"
+import {
+  PageRouteSkeleton,
+  PagesPageSkeleton,
+} from "@/components/page-skeletons"
+import { RetryableLazy } from "@/components/retryable-lazy"
 import { NoAccessPage } from "@/pages/no-access"
+import {
+  hasPageComponent,
+  loadPageComponent,
+} from "@/pages/page-components"
 import { usePageAccess } from "@/providers/page-access"
 
 /**
- * Pathless guard for the five governed routes (ADR-0027). It resolves the
- * current pathname to a Page, renders the route when the caller has View, and
- * otherwise renders the in-shell No-access page at the requested URL — it never
- * redirects. While the access query resolves the route's own Suspense fallback
- * (the Page skeleton) paints, so the route chunk and its error boundary load
- * eagerly and a denied caller only ever sees the skeleton, never Page data.
- * Profile and auth routes live outside this guard.
+ * The governed catch-all for `/{slug}/*` (ADR-0028). It resolves the slug
+ * against the shared Page access snapshot — never a second Pages query — and:
+ *
+ * - paints a neutral in-shell skeleton while the snapshot resolves;
+ * - renders No-access at the same URL for an unknown or deleted slug;
+ * - checks View before importing anything, so a denied Page component chunk is
+ *   never requested;
+ * - renders a distinct "not implemented" surface for a viewable Published Page
+ *   whose component is missing from this build;
+ * - otherwise renders the Page's lazy component behind the shared chunk error
+ *   boundary and retry, keyed by slug so navigation mounts a fresh component.
+ *
+ * Nested paths under a Page resolve to that Page; explicit static routes are
+ * declared as siblings and win by React Router ranking.
  */
-export function GovernedPageGuard() {
-  const { pathname } = useLocation()
-  const { isLoading, getAccess } = usePageAccess()
-  const page = pageForPathname(pathname)
+export function DynamicPageRoute() {
+  const { slug } = useParams<{ slug: string }>()
+  const { isLoading, pages, getAccess } = usePageAccess()
+  const { i18n } = useTranslation()
+  const language = i18n.resolvedLanguage ?? i18n.language
 
-  if (!page) return <Outlet />
-  if (isLoading) return <Outlet />
+  if (isLoading) return <PageRouteSkeleton />
 
-  const access = getAccess(page.id)
-  if (access?.view) return <Outlet />
+  const page = slug
+    ? pages?.find((summary) => summary.id === slug)
+    : undefined
+  if (!slug || !page) return <NoAccessPage pageId={slug ?? null} />
 
-  return <NoAccessPage pageId={page.id} />
+  if (!getAccess(page.id)?.view) return <NoAccessPage pageId={page.id} />
+
+  if (!hasPageComponent(page.id)) {
+    return (
+      <PageNotImplemented
+        title={resolveLocalizedText(page.title, language)}
+      />
+    )
+  }
+
+  return (
+    <RetryableLazy
+      // A route change reuses this component position; the key makes React
+      // mount the new Page's lazy component instead of keeping the previous.
+      key={page.id}
+      loader={() => loadPageComponent(page.id)}
+      props={{}}
+      fallback={<PageRouteSkeleton />}
+    />
+  )
 }
 
 /**
- * Administrator-only guard for the ungoverned `/pages` table (ADR-0027). It
+ * Administrator-only guard for the ungoverned `/pages` table (ADR-0028). It
  * never redirects: while the access query resolves it paints the Pages skeleton,
  * then an Administrator gets the route and everyone else the generic in-shell
  * No-access page.
@@ -45,7 +83,7 @@ export function AdminOnlyRoute() {
 }
 
 /**
- * The `/` home route (ADR-0027). While access resolves it paints the Pages
+ * The `/` home route (ADR-0028). While access resolves it paints a neutral
  * skeleton frame; then the resolved home Page is navigated to with `replace`,
  * or — when no Page is accessible — the generic in-shell No-access page renders
  * at `/` with its Profile link.

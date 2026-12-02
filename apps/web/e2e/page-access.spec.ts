@@ -57,6 +57,96 @@ async function setPageAccess(page: Page, pageId: string, body: unknown) {
   )
 }
 
+/**
+ * A mock bearer token for the seeded Administrator. The mock API authorises on
+ * the token, not the UI session, so a test can change Page settings while a
+ * member is signed in.
+ */
+function adminAccessToken(): string {
+  const payload = Buffer.from(
+    JSON.stringify({
+      sub: "usr_admin",
+      roleIds: ["rol_admin"],
+      type: "access",
+      passwordVersion: 0,
+    }),
+    "utf8"
+  ).toString("base64url")
+  return `mock.${payload}`
+}
+
+/**
+ * Waits until the shared Pages query has resolved for the signed-in User.
+ * Tasks is public in the seeds, so its nav link is a stable readiness signal;
+ * mutating access before the query settles would skip the focus refetch.
+ */
+async function waitForAccessSnapshot(page: Page) {
+  await expect(page.getByRole("link", { name: "Tasks" })).toBeVisible()
+}
+
+/**
+ * Changes a Page's access settings as an Administrator without reloading the
+ * document. Page definitions are deliberately not persisted in the mock
+ * (ADR-0028), so a full reload would reseed them; tests therefore sign in as
+ * the User under test first and apply the change in that same session.
+ */
+async function setPageAccessAsAdmin(
+  page: Page,
+  pageId: string,
+  body: unknown
+) {
+  await page.evaluate(
+    async ({ id, settings, token }) => {
+      const headers = {
+        "content-type": "application/json",
+        authorization: `Bearer ${token}`,
+      }
+
+      let workerReady = false
+      for (let attempt = 0; attempt < 50; attempt += 1) {
+        const probe = await fetch("/api/pages", { headers })
+        const contentType = probe.headers.get("content-type") ?? ""
+        if (probe.status !== 404 && contentType.includes("application/json")) {
+          workerReady = true
+          break
+        }
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      }
+      if (!workerReady) {
+        throw new Error("The mock worker did not start serving page requests.")
+      }
+
+      const response = await fetch(`/api/pages/${id}`, {
+        method: "PUT",
+        headers,
+        body: JSON.stringify(settings),
+      })
+      if (!response.ok) {
+        throw new Error(`Failed to set Page access: ${response.status}`)
+      }
+    },
+    { id: pageId, settings: body, token: adminAccessToken() }
+  )
+
+  // Page changes are not Live events; the shared Pages query refetches when the
+  // tab becomes visible again (TanStack Query's focus manager), which is the
+  // "next fetch" contract without reloading the document.
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event("visibilitychange"))
+  )
+}
+
+/**
+ * Navigates with the History API so React Router updates in place. A
+ * `page.goto` would reload the document and silently reseed the Page store.
+ */
+async function navigateClientSide(page: Page, path: string) {
+  await page.evaluate((nextPath) => {
+    window.history.pushState({}, "", nextPath)
+    window.dispatchEvent(new PopStateEvent("popstate"))
+  }, path)
+}
+
 /** Signs out through the sidebar footer, back to the login page. */
 async function signOut(page: Page) {
   await page.locator('[data-sidebar="footer"]').getByRole("button").click()
@@ -100,15 +190,13 @@ test("an Administrator switches Tasks to private and emits the Business event", 
 test("a member without Tasks access loses the nav item and gets No-access", async ({
   page,
 }) => {
-  await login(page, "admin@example.com", "adminpass")
-  await setPageAccess(page, "tasks", {
+  await login(page, "member@example.com", "memberpass")
+  await waitForAccessSnapshot(page)
+  await setPageAccessAsAdmin(page, "tasks", {
     accessMode: "private",
     admins: [{ type: "role", id: "rol_admin" }],
     permissions: [],
   })
-  await signOut(page)
-
-  await login(page, "member@example.com", "memberpass")
 
   // Wait for the access query to resolve, then prove Tasks is filtered out
   // while other viewable Pages remain.
@@ -116,7 +204,7 @@ test("a member without Tasks access loses the nav item and gets No-access", asyn
   await expect(page.getByRole("link", { name: "Tasks" })).toHaveCount(0)
 
   // Direct URL entry renders the in-shell No-access page at the same URL.
-  await page.goto("/tasks")
+  await navigateClientSide(page, "/tasks")
   await expect(page).toHaveURL(/\/tasks$/)
   await expect(
     page.getByRole("heading", { name: "Access denied" })
@@ -133,15 +221,14 @@ test("a member without Tasks access loses the nav item and gets No-access", asyn
 test("a member with Tasks view gets read-only affordances", async ({
   page,
 }) => {
-  await login(page, "admin@example.com", "adminpass")
-  await setPageAccess(page, "tasks", {
+  await login(page, "member@example.com", "memberpass")
+  await waitForAccessSnapshot(page)
+  await setPageAccessAsAdmin(page, "tasks", {
     accessMode: "private",
     admins: [{ type: "role", id: "rol_admin" }],
     permissions: [{ type: "role", id: "rol_member", level: "view" }],
   })
-  await signOut(page)
 
-  await login(page, "member@example.com", "memberpass")
   await page.getByRole("link", { name: "Tasks" }).click()
   await expect(page).toHaveURL(/\/tasks$/)
   await expect(page.getByRole("table")).toBeVisible()
@@ -164,10 +251,11 @@ test("a member with Tasks view gets read-only affordances", async ({
 test("a non-Administrator Page admin administers only their Page and transfers it", async ({
   page,
 }) => {
-  // Make the member a Page admin of Tasks alongside the seeded Administrator
-  // Role entry, then sign in as that member.
-  await login(page, "admin@example.com", "adminpass")
-  await setPageAccess(page, "tasks", {
+  // Sign in as the member, then make them a Page admin of Tasks alongside the
+  // seeded Administrator Role entry.
+  await login(page, "member@example.com", "memberpass")
+  await waitForAccessSnapshot(page)
+  await setPageAccessAsAdmin(page, "tasks", {
     accessMode: "public",
     admins: [
       { type: "role", id: "rol_admin" },
@@ -175,9 +263,6 @@ test("a non-Administrator Page admin administers only their Page and transfers i
     ],
     permissions: [],
   })
-  await signOut(page)
-
-  await login(page, "member@example.com", "memberpass")
   await openTasks(page)
 
   // The delegated Page admin sees the action on the Page they administer.
@@ -263,18 +348,16 @@ test("a Tasks-only viewer still sees assignee names on the Tasks table", async (
   await expect(contractRow.getByText("John Doe Admin")).toBeVisible()
 })
 
-test("a member lands on the first accessible Page when Dashboard is private", async ({
+test("the home route falls back to the first accessible Page when Dashboard is private", async ({
   page,
 }) => {
-  await login(page, "admin@example.com", "adminpass")
-  await setPageAccess(page, "dashboard", {
+  await login(page, "member@example.com", "memberpass")
+  await waitForAccessSnapshot(page)
+  await setPageAccessAsAdmin(page, "dashboard", {
     accessMode: "private",
     admins: [{ type: "role", id: "rol_admin" }],
     permissions: [],
   })
-  await signOut(page)
-
-  await loginExpecting(page, "member@example.com", "memberpass", /^\/tasks$/)
 
   // The sidebar header title becomes non-link text when Dashboard is denied.
   const header = page.locator('[data-sidebar="header"]')
@@ -282,24 +365,30 @@ test("a member lands on the first accessible Page when Dashboard is private", as
   await expect(header.getByText("Dashboard")).toBeVisible()
 
   // `/` resolves to the first accessible Page.
-  await page.goto("/")
+  await navigateClientSide(page, "/")
   await expect(page).toHaveURL(/\/tasks$/)
 })
 
 test("a member with no accessible Pages lands on the in-shell No-access page", async ({
   page,
 }) => {
-  await login(page, "admin@example.com", "adminpass")
+  await login(page, "member@example.com", "memberpass")
+  await waitForAccessSnapshot(page)
   for (const id of ["dashboard", "tasks", "users", "roles", "settings"]) {
-    await setPageAccess(page, id, {
+    await setPageAccessAsAdmin(page, id, {
       accessMode: "private",
       admins: [{ type: "role", id: "rol_admin" }],
       permissions: [],
     })
   }
-  await signOut(page)
 
-  await loginExpecting(page, "member@example.com", "memberpass", /^\/$/)
+  // Wait for the final refetch to apply before resolving `/`; otherwise the
+  // home rule could navigate to a Page that is about to become inaccessible.
+  await expect(page.getByRole("link", { name: "Settings" })).toHaveCount(0)
+  await expect(page.getByText("Manage")).toHaveCount(0)
+  await expect(page.getByText("Preferences")).toHaveCount(0)
+
+  await navigateClientSide(page, "/")
 
   await expect(
     page.getByRole("heading", { name: "Access denied" })
@@ -308,10 +397,6 @@ test("a member with no accessible Pages lands on the in-shell No-access page", a
     page.getByText("You don't have access to this page.")
   ).toBeVisible()
   await expect(page.getByRole("link", { name: "Go to Profile" })).toBeVisible()
-
-  // Both nav sections are empty and therefore hidden.
-  await expect(page.getByText("Manage")).toHaveCount(0)
-  await expect(page.getByText("Preferences")).toHaveCount(0)
 })
 
 test("an Administrator uses the Pages table and a Page admin cannot reach it", async ({
@@ -386,15 +471,13 @@ test("the Settings header opens the shared access settings dialog", async ({
 test("Dashboard summary and Live stream work with Dashboard view but no Tasks view", async ({
   page,
 }) => {
-  await login(page, "admin@example.com", "adminpass")
-  await setPageAccess(page, "tasks", {
+  await login(page, "member@example.com", "memberpass")
+  await waitForAccessSnapshot(page)
+  await setPageAccessAsAdmin(page, "tasks", {
     accessMode: "private",
     admins: [{ type: "role", id: "rol_admin" }],
     permissions: [],
   })
-  await signOut(page)
-
-  await loginExpecting(page, "member@example.com", "memberpass", /^\/dashboard$/)
 
   await expect(page.getByRole("link", { name: "Tasks" })).toHaveCount(0)
   await expect(page.getByTestId("dashboard-kpi-total")).toBeVisible()
@@ -404,17 +487,15 @@ test("Dashboard summary and Live stream work with Dashboard view but no Tasks vi
 })
 
 test("empty sidebar sections are hidden", async ({ page }) => {
-  await login(page, "admin@example.com", "adminpass")
+  await login(page, "member@example.com", "memberpass")
+  await waitForAccessSnapshot(page)
   for (const id of ["tasks", "users", "roles", "settings"]) {
-    await setPageAccess(page, id, {
+    await setPageAccessAsAdmin(page, id, {
       accessMode: "private",
       admins: [{ type: "role", id: "rol_admin" }],
       permissions: [],
     })
   }
-  await signOut(page)
-
-  await loginExpecting(page, "member@example.com", "memberpass", /^\/dashboard$/)
 
   await expect(page.getByText("Manage")).toHaveCount(0)
   await expect(page.getByText("Preferences")).toHaveCount(0)

@@ -9,16 +9,27 @@ import i18n from "@/utils/i18n"
 import { AppShell } from "@/components/app-shell"
 import type { ShellUser } from "@/providers/auth-provider"
 
-// The shell's sidebar reads the Page access query; the harness stubs it so the
-// unit test does not need a `custom` data-provider method.
+// The shell and sidebar read the shared Page access query; the harness stubs
+// it so the unit test does not need a `custom` data-provider method. The
+// snapshot is mutable so a test can exercise definition-driven breadcrumbs.
+type PageSummaryLike = {
+  id: string
+  title: { en: string; vi?: string }
+}
+
+const pageAccess = vi.hoisted(() => ({
+  pages: [] as PageSummaryLike[],
+  homePath: "/dashboard" as string | null,
+}))
+
 vi.mock("@/providers/page-access", () => ({
   usePageAccess: () => ({
-    pages: [],
+    pages: pageAccess.pages,
     isLoading: false,
     isAdministrator: false,
     getAccess: () => ({ view: true, edit: true, administer: false }),
     invalidatePageAccess: vi.fn(),
-    homePath: "/dashboard",
+    homePath: pageAccess.homePath,
   }),
 }))
 
@@ -41,9 +52,9 @@ const dataProvider = {
   getApiUrl: () => "/api",
 } as unknown as DataProvider
 
-function renderShell() {
+function renderShellAt(path = "/dashboard") {
   return render(
-    <MemoryRouter initialEntries={["/dashboard"]}>
+    <MemoryRouter initialEntries={[path]}>
       <I18nextProvider i18n={i18n}>
         <Refine
           dataProvider={dataProvider}
@@ -59,12 +70,14 @@ function renderShell() {
 }
 
 beforeEach(async () => {
+  pageAccess.pages = []
+  pageAccess.homePath = "/dashboard"
   await i18n.changeLanguage("en")
 })
 
 describe("AppShell viewport frame", () => {
   it("places the scroll region below the fixed header, not around it", () => {
-    const { container } = renderShell()
+    const { container } = renderShellAt()
 
     const wrapper = container.querySelector('[data-slot="sidebar-wrapper"]')
     expect(wrapper).not.toBeNull()
@@ -88,12 +101,47 @@ describe("AppShell viewport frame", () => {
   })
 
   it("shows every held Role title sorted and comma-joined in the footer", () => {
-    const { container } = renderShell()
+    const { container } = renderShellAt()
 
     const footer = container.querySelector('[data-sidebar="footer"]')
     expect(footer).not.toBeNull()
     expect(
       within(footer as HTMLElement).getByText("Administrator, Member")
     ).toBeVisible()
+  })
+})
+
+describe("AppShell breadcrumb", () => {
+  it("labels a Page crumb with its localized definition title", async () => {
+    pageAccess.pages = [
+      { id: "reports", title: { en: "Reports", vi: "Báo cáo" } },
+    ]
+    await i18n.changeLanguage("vi")
+
+    renderShellAt("/reports")
+
+    const breadcrumb = screen.getByRole("navigation", { name: "breadcrumb" })
+    expect(
+      within(breadcrumb).getByRole("link", { name: "Báo cáo" })
+    ).toHaveAttribute("aria-current", "page")
+  })
+
+  it("keeps the chrome labels for the Pages and Profile surfaces", () => {
+    renderShellAt("/pages")
+
+    const breadcrumb = screen.getByRole("navigation", { name: "breadcrumb" })
+    expect(
+      within(breadcrumb).getByRole("link", { name: "Pages" })
+    ).toHaveAttribute("aria-current", "page")
+  })
+
+  it("does not repeat the Home Page slug as a nested crumb", () => {
+    renderShellAt("/dashboard")
+
+    const breadcrumb = screen.getByRole("navigation", { name: "breadcrumb" })
+    const crumbs = within(breadcrumb).getAllByRole("link")
+    expect(crumbs).toHaveLength(1)
+    expect(crumbs[0]).toHaveTextContent("Dashboard")
+    expect(crumbs[0]).toHaveAttribute("aria-current", "page")
   })
 })
