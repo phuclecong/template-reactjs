@@ -511,7 +511,11 @@ export interface paths {
          */
         put: operations["replacePageSettings"];
         post?: never;
-        delete?: never;
+        /**
+         * Delete a Custom Page
+         * @description Hard-deletes a Custom Page after the caller confirms, returning 204 with no body. Administrator-only: a Page admin who can administer the Page still cannot delete it. An unknown or invalid Page id is 404. A System Page cannot be deleted (`system_page`, 409), and the current Home Page cannot be deleted until another Page is made home (`home_page`, 409). Deletion is final. Because the Page definition is the authority for its endpoint claims, the deleted Page's manifest claims grant nothing afterwards, so its endpoints fail closed.
+         */
+        delete: operations["deletePage"];
         options?: never;
         head?: never;
         /**
@@ -2047,6 +2051,30 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+        };
+    };
+    deletePage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["PageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Page was deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     updatePage: {

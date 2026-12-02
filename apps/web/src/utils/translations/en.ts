@@ -613,6 +613,29 @@ export const en = {
       missing: "Missing",
       line: "{{part}}: {{state}}",
     },
+    delete: {
+      action: "Delete",
+      actionFor: "Delete {{page}}",
+      title: "Delete Page",
+      description:
+        "Delete the {{page}} Page? This permanently removes the Page and its access settings. Its URL will show No-access and its endpoints will be denied. This cannot be undone.",
+      confirm: "Delete Page",
+      success: "Page deleted",
+      failed: "Could not delete the Page.",
+      blocked: {
+        systemPage: "System Pages cannot be deleted.",
+        currentHome:
+          "The current Home Page cannot be deleted. Make another Page home first.",
+      },
+      errors: {
+        forbidden: "Only an Administrator can delete a Page.",
+        system_page: "System Pages cannot be deleted.",
+        home_page:
+          "The current Home Page cannot be deleted. Make another Page home first.",
+        not_found: "Page not found.",
+        invalid_page: "Could not delete the Page.",
+      },
+    },
     edit: {
       action: "Edit",
       actionFor: "Edit {{page}}",

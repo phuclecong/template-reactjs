@@ -183,6 +183,94 @@ test("Unpublish leaves navigation; System and Home Pages cannot be unpublished",
   ).toBeVisible()
 })
 
+test("an Administrator deletes a Custom Page after confirmation; it leaves the table, navigation, and route", async ({
+  page,
+}) => {
+  const messages: ConsoleMessage[] = []
+  page.on("console", (message) => messages.push(message))
+
+  await openPages(page)
+  await createPageThroughUi(page, {
+    title: "Reports",
+    slug: "reports",
+    icon: "chart-bar",
+    section: "Manage",
+  })
+
+  const dialog = await openEdit(page, "Reports")
+  await dialog.getByRole("button", { name: "Publish" }).click()
+  await expect(page.getByText("Page published")).toBeVisible()
+  await expect(page.getByRole("link", { name: "Reports" })).toBeVisible()
+
+  const table = page.getByRole("table")
+  const reportsRow = table.getByRole("row", { name: /Reports/ })
+  await reportsRow.getByRole("button", { name: "Delete Reports" }).click()
+
+  // Deletion is destructive, so it demands an explicit confirmation.
+  const confirm = page.getByRole("alertdialog")
+  await expect(confirm).toBeVisible()
+  await expect(confirm).toContainText("Delete Page")
+  await expect(confirm).toContainText("Reports")
+  await expect(confirm).toContainText("cannot be undone")
+
+  await confirm.getByRole("button", { name: "Delete Page" }).click()
+  await expect(page.getByText("Page deleted")).toBeVisible()
+  await expect(confirm).toHaveCount(0)
+
+  // The shared Page query refetches: the table and navigation both drop it.
+  await expect(reportsRow).toHaveCount(0)
+  await expect(page.getByRole("link", { name: "Reports" })).toHaveCount(0)
+
+  // The deleted slug is unknown to the catch-all, so its URL is No-access in
+  // the shell rather than a redirect or a bare error.
+  await navigateClientSide(page, "/reports")
+  await expect(page).toHaveURL(/\/reports$/)
+  await expect(page.getByRole("heading", { name: "Access denied" })).toBeVisible()
+  await expect(
+    page.getByText("You don't have access to this page.")
+  ).toBeVisible()
+  await expect(page.getByRole("link", { name: "Pages" })).toBeVisible()
+
+  // The event carries only the Page id, never the title.
+  const event = await findConsoleEvent(messages, "page.deleted")
+  expect(event?.data).toEqual({ pageId: "reports" })
+  expect(JSON.stringify(event)).not.toContain("Reports")
+})
+
+test("System Pages and the current Home Page cannot be deleted through the UI", async ({
+  page,
+}) => {
+  await openPages(page)
+  const table = page.getByRole("table")
+
+  // A System Page is protected: the action is present but disabled with the
+  // reason, so an Administrator understands why.
+  const usersRow = table.getByRole("row", { name: /Users/ })
+  await expect(
+    usersRow.getByRole("button", { name: "Delete Users" })
+  ).toBeDisabled()
+  await expect(
+    usersRow.getByText("System Pages cannot be deleted.")
+  ).toBeVisible()
+
+  // The current Home Page cannot be deleted until another Page is home.
+  const dashboardRow = table.getByRole("row", { name: /Dashboard/ })
+  await expect(
+    dashboardRow.getByRole("button", { name: "Delete Dashboard" })
+  ).toBeDisabled()
+  await expect(
+    dashboardRow.getByText(
+      "The current Home Page cannot be deleted. Make another Page home first."
+    )
+  ).toBeVisible()
+
+  // A seeded Custom Page that is neither System nor home is deletable.
+  const tasksRow = table.getByRole("row", { name: /Tasks/ })
+  await expect(
+    tasksRow.getByRole("button", { name: "Delete Tasks" })
+  ).toBeEnabled()
+})
+
 test("Home changes are atomic and Administrator-only", async ({ page }) => {
   const messages: ConsoleMessage[] = []
   page.on("console", (message) => messages.push(message))
