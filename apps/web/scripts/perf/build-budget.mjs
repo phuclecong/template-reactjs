@@ -20,7 +20,7 @@
 // The pure functions below are covered by `test/perf-build-budget.test.ts`; the
 // command-line entry point only handles files, formatting, and exit codes.
 
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync, readdirSync } from "node:fs"
 import { createRequire } from "node:module"
 import { join, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
@@ -31,19 +31,65 @@ import { budgetedRoutes, compareToBudgets, printBudgets } from "./budget.mjs"
 const APP_DIR = fileURLToPath(new URL("../..", import.meta.url))
 const DEFAULT_DIST = "dist"
 const ROUTE_LOADERS_FILE = join(APP_DIR, "src/routes/route-loaders.ts")
+const PAGES_DIR = join(APP_DIR, "src/pages")
 
 /**
- * Auditable routes come from the app's own `routeLoaders` map, so adding a
- * route cannot silently leave it unmeasured. The file is parsed instead of
- * imported: it is TypeScript, and its `@/` aliases only resolve inside the
- * Vite build. `typescript` is a dev dependency the `pnpm run build` step
- * already requires.
+ * Directories under `src/pages` that are application surfaces, not Page
+ * implementations (ADR-0028). `profile` is here because its static
+ * `src/routes/profile.tsx` wrapper owns the chunk, even though a feature
+ * directory of the same name exists.
  */
-export function resolveRoutes() {
+const NON_PAGE_DIRECTORIES = new Set([
+  "auth",
+  "no-access",
+  "page-admin",
+  "profile",
+])
+
+/**
+ * Every Page implementation directory, as a route path. A Page is implemented
+ * by `src/pages/<slug>/index.tsx`, so a new Page directory is measured without
+ * editing this script.
+ */
+export function pageRoutes(
+  pagesDir = PAGES_DIR,
+  readDirectory = readdirSync,
+  exists = existsSync
+) {
+  return readDirectory(pagesDir, { withFileTypes: true })
+    .filter(
+      (entry) => entry.isDirectory() && !NON_PAGE_DIRECTORIES.has(entry.name)
+    )
+    .filter((entry) => exists(join(pagesDir, entry.name, "index.tsx")))
+    .map((entry) => `/${entry.name}`)
+    .sort()
+}
+
+/**
+ * Auditable routes are the static routes plus every Page implementation
+ * directory, so neither a new static route nor a new Page can silently leave
+ * the budget unmeasured. `route-loaders.ts` is parsed instead of imported: it
+ * is TypeScript, and its `@/` aliases only resolve inside the Vite build.
+ * `typescript` is a dev dependency the `pnpm run build` step already requires.
+ */
+export function resolveRoutes(
+  routeLoadersFile = ROUTE_LOADERS_FILE,
+  pagesDir = PAGES_DIR
+) {
+  return [
+    ...new Set([
+      ...routeLoaderPaths(routeLoadersFile),
+      ...pageRoutes(pagesDir),
+    ]),
+  ]
+}
+
+/** Top-level route paths declared in `routeLoaders`. */
+function routeLoaderPaths(routeLoadersFile) {
   const typescript = createRequire(import.meta.url)("typescript")
   const sourceFile = typescript.createSourceFile(
-    ROUTE_LOADERS_FILE,
-    readFileSync(ROUTE_LOADERS_FILE, "utf8"),
+    routeLoadersFile,
+    readFileSync(routeLoadersFile, "utf8"),
     typescript.ScriptTarget.Latest,
     true
   )
@@ -80,13 +126,25 @@ export function resolveRoutes() {
   }
 
   throw new Error(
-    `Could not read route paths from ${ROUTE_LOADERS_FILE}; expected an object literal named "routeLoaders".`
+    `Could not read route paths from ${routeLoadersFile}; expected an object literal named "routeLoaders".`
   )
 }
 
-/** Vite manifest key for a route path: `/tasks` -> `src/routes/tasks.tsx`. */
-export function routeSourceKey(route) {
-  return `src/routes/${route.replace(/^\//, "")}.tsx`
+/**
+ * Vite manifest key for a route path. A Page route is lazily imported from
+ * `src/pages/<slug>/index.tsx`; every other route has a static
+ * `src/routes/<slug>.tsx` chunk. Non-Page directories such as `profile` keep
+ * their static route file even though a feature directory shares the name.
+ */
+export function routeSourceKey(route, exists = existsSync) {
+  const slug = route.replace(/^\//, "")
+  if (
+    !NON_PAGE_DIRECTORIES.has(slug) &&
+    exists(join(PAGES_DIR, slug, "index.tsx"))
+  ) {
+    return `src/pages/${slug}/index.tsx`
+  }
+  return `src/routes/${slug}.tsx`
 }
 
 /**

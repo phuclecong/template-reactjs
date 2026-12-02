@@ -1,30 +1,21 @@
-import {
-  PAGE_SEEDED_SLUGS,
-  type LocalizedDescription,
-  type LocalizedText,
-  type PageIconName,
-  type PageId,
-  type PageSection,
-  type PageStatus,
+import type {
+  LocalizedDescription,
+  LocalizedText,
+  PageAccessMode,
+  PageIconName,
+  PageId,
+  PagePermissionLevel,
+  PageSection,
+  PageStatus,
+  PageSubjectType,
 } from "./page-definition"
 
-export type { PageId } from "./page-definition"
-
-/**
- * The five seeded Page slugs, in navigation order. Kept for the static
- * registry and its tests until the data-driven routing work removes them
- * (ADR-0028); the Page set is otherwise an open, database-owned collection.
- */
-export const PAGE_IDS = PAGE_SEEDED_SLUGS
-
-/** Whether a Page is open to every signed-in User or restricted. */
-export type PageAccessMode = "public" | "private"
-
-/** A Page permission's level; `edit` implies `view`. */
-export type PagePermissionLevel = "view" | "edit"
-
-/** A Page admin or permission holder is either a User or a Role. */
-export type PageSubjectType = "user" | "role"
+export type {
+  PageAccessMode,
+  PageId,
+  PagePermissionLevel,
+  PageSubjectType,
+} from "./page-definition"
 
 /** A subject reference as stored on a Page record or sent in a save request. */
 export interface PageSubjectRef {
@@ -74,7 +65,7 @@ export interface EffectivePageAccess {
  * when the Page is absent. Shared by the React hook and the non-React store.
  */
 export function findEffectivePageAccess<
-  T extends { id: PageId; access: EffectivePageAccess }
+  T extends { id: PageId; access: EffectivePageAccess },
 >(pages: readonly T[], pageId: PageId): EffectivePageAccess | null {
   return pages.find((page) => page.id === pageId)?.access ?? null
 }
@@ -137,8 +128,7 @@ export function effectivePageAccess(
     const matches =
       permission.type === "user"
         ? permission.id === actor.userId
-        : actor.roleIds.includes(permission.id) &&
-          isRoleActive(permission.id)
+        : actor.roleIds.includes(permission.id) && isRoleActive(permission.id)
     if (matches && (level === null || permission.level === "edit")) {
       level = permission.level
     }
@@ -179,9 +169,7 @@ export function resolveHomePageId(
   if (home) return home.id
 
   const fallback = summaries
-    .filter(
-      (summary) => summary.status === "published" && summary.access.view
-    )
+    .filter((summary) => summary.status === "published" && summary.access.view)
     .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
   return fallback[0]?.id ?? null
 }

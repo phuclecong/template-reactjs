@@ -18,48 +18,85 @@ data/auth backbone) · TanStack Query / Table · react-hook-form + zod · i18nex
 
 ## Layout
 
-| Directory         | What lives there                                                                      |
-| ----------------- | ------------------------------------------------------------------------------------- |
-| `src/`            | Entry (`main.tsx`), the `App` router tree, and the `providers` tree                   |
-| `src/routes/`     | Route components, the auth guard, and the app-shell layout                            |
-| `src/components/` | Cross-cutting app shell — `AppShell`, `AppSidebar`, theme/MSW gates                   |
-| `src/pages/`      | Vertical slices per resource (`dashboard/`, `tasks/`, `users/`, `auth/`, `settings/`) |
-| `src/providers/`  | Refine providers — data, live, auth, access-control, i18n, notifications, audit       |
-| `src/utils/`      | Auth transport, i18n engine, HTTP error/currency helpers                              |
-| `test/`           | Vitest unit tests, one per provider/utility                                           |
-| `e2e/`            | Playwright specs and shared helpers                                                   |
+| Directory         | What lives there                                                                                                            |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `src/`            | Entry (`main.tsx`), the `App` router tree, and the `providers` tree                                                         |
+| `src/routes/`     | Route components, the auth guard, and the app-shell layout                                                                  |
+| `src/components/` | Cross-cutting app shell — `AppShell`, `AppSidebar`, theme/MSW gates                                                         |
+| `src/pages/`      | Page components (`<slug>/index.tsx` + `page.config.ts`) and app surfaces (`auth/`, `no-access/`, `page-admin/`, `profile/`) |
+| `src/providers/`  | Refine providers — data, live, auth, access-control, i18n, notifications, audit                                             |
+| `src/utils/`      | Auth transport, i18n engine, HTTP error/currency helpers                                                                    |
+| `test/`           | Vitest unit tests, one per provider/utility                                                                                 |
+| `e2e/`            | Playwright specs and shared helpers                                                                                         |
 
 ## Routing
 
-| Route                 | Renders                                               |
-| --------------------- | ----------------------------------------------------- |
-| `/`                   | Redirects to `/dashboard`                             |
-| `/login`, `/register` | Auth forms (`pages/auth`)                             |
-| `/dashboard`          | `DashboardView` — live Task summary (`DashboardPage`) |
-| `/tasks`              | `TasksView` (fullest table example)                   |
-| `/users`              | `UsersView` (minimal table example)                   |
-| `/settings`           | `SettingsView` (theme, locale, currency, password)    |
+Routes are data-driven (ADR-0028): the database owns the Page definitions, and a
+single governed catch-all resolves them.
 
-Authenticated routes share `src/routes/app-shell-layout.tsx`, which renders the
-sidebar + app shell around the routed page. A `<ProtectedRoute>` guard bounces
-unauthenticated visitors to `/login`, and `<RedirectIfAuthed>` bounces
-authenticated visitors away from the auth pages. The previous nested URLs remain
-available as client-side aliases that redirect to the top-level paths.
+| Route                                                        | Renders                                                                                       |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| `/`                                                          | Home resolver: the Home Page, else the first viewable published Page, else in-shell No-access |
+| `/login`, `/register`, `/forgot-password`, `/reset-password` | Auth forms (`pages/auth`)                                                                     |
+| `/profile`                                                   | The caller's Profile (`pages/profile`)                                                        |
+| `/pages`                                                     | Pages administration (`pages/page-admin`)                                                     |
+| `/{slug}` and `/{slug}/*`                                    | The Page definition's lazily loaded component (`pages/<slug>/index.tsx`)                      |
+
+The static routes are declared as explicit siblings, so they (and the reserved
+slugs) win over the catch-all. Authenticated routes share
+`src/routes/app-shell-layout.tsx`, which renders the sidebar + app shell around
+the routed page. A `<ProtectedRoute>` guard bounces unauthenticated visitors to
+`/login`, and `<RedirectIfAuthed>` bounces authenticated visitors away from the
+auth pages. Unknown or deleted slugs — and Pages the caller may not view — render
+the in-shell No-access page; a published Page whose component is missing from the
+build renders a distinct in-shell "not implemented" surface.
+
+## Pages
+
+A Page's definition lives in the database; its implementation lives in this
+build:
+
+- **Page component** — `src/pages/<slug>/index.tsx`. The directory name must
+  equal the slug. It is discovered by `import.meta.glob`, loaded lazily by the
+  catch-all, and warmed by intent prefetch. Non-Page directories (`auth`,
+  `no-access`, `page-admin`, `profile`) are excluded.
+- **Page manifest** — `src/pages/<slug>/page.config.ts`, beside the component.
+  It declares the API endpoints whose access the Page grants via
+  `definePage({ slug, endpoints })`. A generator turns manifests into the
+  API-owned `packages/api/src/generated/page-endpoints.ts` artifact.
+- **Publish gate** — the Pages table blocks publishing until the current build
+  ships both the Page component and the manifest. A definition without them
+  stays a Draft.
+- **Navigation** is derived from the published, viewable Page definitions
+  grouped by section and ordered by `order` then slug; titles and icons also come
+  from the definition.
+
+The sidebar, breadcrumb, and home destination all read the same Pages query
+(`usePageAccess`). Page mutations invalidate it; Page changes are not Live
+events. See [`docs/data-driven-pages.md`](../../docs/data-driven-pages.md) for
+the operator workflow, reserved slugs, and endpoint claims.
+
+Feature code for a Page lives in the same directory as its component; the
+feature folders table below shows the shapes.
 
 ## Feature folders
 
-Each user-facing feature is a vertical slice under `features/<feature>/`
+Each user-facing feature is a vertical slice under `src/pages/<feature>/`
 (ADR-0006): an `index.tsx` view as the public entry, with `components/`,
 `hooks/`, and `utils/` added only where needed. A feature's view, table,
 filters, hooks, and local domain types change together, so they live together.
+For a Page, the directory name is also its slug.
 
-| Feature     | Shape                                                         |
-| ----------- | ------------------------------------------------------------- |
-| `dashboard` | Live KPI cards + Recharts charts over the Task summary        |
-| `tasks`     | Fullest — filters, selection, bulk actions, dialogs, row hook |
-| `users`     | Minimal — one filter, inline `useList`, no selection          |
-| `auth`      | `LoginForm` / `RegisterForm` (inline forms, no dialogs)       |
-| `settings`  | Inline forms + theme/locale controls, no table                |
+| Feature      | Shape                                                         |
+| ------------ | ------------------------------------------------------------- |
+| `dashboard`  | Live KPI cards + Recharts charts over the Task summary        |
+| `tasks`      | Fullest — filters, selection, bulk actions, dialogs, row hook |
+| `users`      | Minimal — one filter, inline `useList`, no selection          |
+| `roles`      | Role administration table + bulk actions                      |
+| `page-admin` | `/pages` administration, create/preview/edit dialogs          |
+| `reports`    | End-to-end publishing fixture Page (component + manifest)     |
+| `auth`       | `LoginForm` / `RegisterForm` (inline forms, no dialogs)       |
+| `settings`   | Inline forms + theme/locale controls, no table                |
 
 New resources follow the same recipe — see the `create-table`, `create-form`,
 and `create-dialog` skills in [`.claude/skills/`](../../.claude/skills/).
@@ -75,7 +112,7 @@ is wired once in `src/providers/index.tsx` and pages fetch through Refine hooks
 | `data-provider`           | `simple-rest` pointed at `VITE_API_URL` (or `/api` in mock mode); attaches the in-memory access token |
 | `live-provider`           | Custom SSE LiveProvider (`EventSource`) that feeds Refine's `useSubscription` (ADR-0020)              |
 | `auth-provider`           | Login/register/logout via the auth transport; in-memory token + user                                  |
-| `access-control-provider` | Admin/member matrix: admin = all; member = list users, act on own tasks                               |
+| `access-control-provider` | Derives resource capability from the caller's Page access snapshot (Administrator = everything)       |
 | `notification-provider`   | Refine's notification bus → sonner toasts                                                             |
 | `i18n-provider`           | Delegates to the shared i18next engine (ADR-0004)                                                     |
 | `audit-log-provider`      | Stub with a real interface; echoes writes, no persistence yet                                         |

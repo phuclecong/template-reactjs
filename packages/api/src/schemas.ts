@@ -1,13 +1,16 @@
 import { z } from "zod"
 
 import {
+  PAGE_ACCESS_MODES,
   PAGE_DESCRIPTION_MAX,
   PAGE_ICON_NAMES,
   PAGE_ORDER_MAX,
   PAGE_ORDER_MIN,
+  PAGE_PERMISSION_LEVELS,
   PAGE_SECTIONS,
   PAGE_SLUG_PATTERN,
   PAGE_STATUSES,
+  PAGE_SUBJECT_TYPES,
   PAGE_TITLE_MAX,
 } from "./page-definition"
 
@@ -156,9 +159,9 @@ export const pageLocalizedDescriptionSchema = z.object({
 })
 
 /** Page access settings (ADR-0027) and the definition fields (ADR-0028). */
-export const pageAccessModeSchema = z.enum(["public", "private"])
-export const pageSubjectTypeSchema = z.enum(["user", "role"])
-export const pagePermissionLevelSchema = z.enum(["view", "edit"])
+export const pageAccessModeSchema = z.enum(PAGE_ACCESS_MODES)
+export const pageSubjectTypeSchema = z.enum(PAGE_SUBJECT_TYPES)
+export const pagePermissionLevelSchema = z.enum(PAGE_PERMISSION_LEVELS)
 export const pageSubjectSchema = z.object({
   type: pageSubjectTypeSchema,
   id: z.string(),
@@ -187,7 +190,7 @@ export const pageRecordSchema = z.object({
   updatedBy: z.string().nullable().optional(),
 })
 
-export type PageAccessMode = z.infer<typeof pageAccessModeSchema>
+export type { PageAccessMode } from "./page-definition"
 export type PageSubjectRecord = z.infer<typeof pageSubjectSchema>
 export type PagePermissionRecord = z.infer<typeof pagePermissionSchema>
 export type PageRecord = z.infer<typeof pageRecordSchema>

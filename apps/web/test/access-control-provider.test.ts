@@ -146,6 +146,11 @@ describe("accessControlProvider", () => {
 
     await expect(can("unknown", "list")).resolves.toEqual({ can: false })
     await expect(can("pages", "list")).resolves.toEqual({ can: false })
-    await expect(can("tasks", "unknown-action")).resolves.toEqual({ can: false })
+    // The Dashboard no longer gates anything through `useCan`, so it is not a
+    // governed resource; the catch-all Page route handles its access.
+    await expect(can("dashboard", "list")).resolves.toEqual({ can: false })
+    await expect(can("tasks", "unknown-action")).resolves.toEqual({
+      can: false,
+    })
   })
 })

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  pageRoutes,
   routeAssets,
   routeSourceKey,
   staticClosure,
@@ -14,7 +15,7 @@ const manifest = {
     imports: ["_runtime.js", "_vendor.js"],
     dynamicImports: [
       "src/routes/login.tsx",
-      "src/routes/tasks.tsx",
+      "src/pages/tasks/index.tsx",
       "src/utils/msw.ts",
     ],
     css: ["assets/index.css"],
@@ -25,7 +26,7 @@ const manifest = {
     file: "assets/login.js",
     imports: ["index.html", "_vendor.js"],
   },
-  "src/routes/tasks.tsx": {
+  "src/pages/tasks/index.tsx": {
     file: "assets/tasks.js",
     imports: ["index.html", "src/features/dialog.tsx"],
     dynamicImports: ["src/features/sheet.tsx"],
@@ -50,9 +51,62 @@ const fileBytes = {
 const sizeOf = (file: string) => fileBytes[file]
 
 describe("routeSourceKey", () => {
-  it("maps a route path to its Vite manifest key", () => {
-    expect(routeSourceKey("/tasks")).toBe("src/routes/tasks.tsx")
-    expect(routeSourceKey("/settings")).toBe("src/routes/settings.tsx")
+  it("maps a Page route to its component directory", () => {
+    expect(routeSourceKey("/tasks", () => true)).toBe(
+      "src/pages/tasks/index.tsx"
+    )
+    expect(routeSourceKey("/reports", () => true)).toBe(
+      "src/pages/reports/index.tsx"
+    )
+  })
+
+  it("falls back to the static route file when no Page component exists", () => {
+    expect(routeSourceKey("/login", () => false)).toBe("src/routes/login.tsx")
+  })
+
+  it("keeps non-Page directories on their static route file", () => {
+    expect(routeSourceKey("/profile", () => true)).toBe(
+      "src/routes/profile.tsx"
+    )
+  })
+})
+
+describe("pageRoutes", () => {
+  const directory = (name: string) => ({
+    name,
+    isDirectory: () => true,
+  })
+
+  it("measures every Page implementation directory and skips app surfaces", () => {
+    const entries = [
+      "auth",
+      "dashboard",
+      "no-access",
+      "page-admin",
+      "profile",
+      "reports",
+      "tasks",
+      "new-page",
+    ].map(directory)
+    const readDirectory = () => entries
+    // Everything has an index.tsx; the exclusion set, not the file check,
+    // keeps the application surfaces out.
+    const exists = () => true
+
+    expect(pageRoutes("/pages", readDirectory, exists)).toEqual([
+      "/dashboard",
+      "/new-page",
+      "/reports",
+      "/tasks",
+    ])
+  })
+
+  it("ignores directories without a Page component", () => {
+    const entries = ["dashboard", "no-component"].map(directory)
+    const readDirectory = () => entries
+    const exists = (path: string) => path.endsWith("/dashboard/index.tsx")
+
+    expect(pageRoutes("/pages", readDirectory, exists)).toEqual(["/dashboard"])
   })
 })
 
@@ -68,7 +122,7 @@ describe("staticClosure", () => {
   it("does not follow dynamic imports", () => {
     const closure = staticClosure(manifest, [
       "index.html",
-      "src/routes/tasks.tsx",
+      "src/pages/tasks/index.tsx",
     ])
 
     expect(closure.has("src/features/dialog.tsx")).toBe(true)
