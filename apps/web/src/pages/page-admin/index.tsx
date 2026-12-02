@@ -14,6 +14,7 @@ import {
 
 import { AccessSettingsDialog } from "@/components/access-settings-dialog"
 import { PagesPageSkeleton } from "@/components/page-skeletons"
+import { CreatePageDialog } from "@/pages/page-admin/components/create-page-dialog"
 import { hasPageComponent, hasPageManifest } from "@/pages/page-components"
 import { usePageAccess } from "@/providers/page-access"
 
@@ -25,14 +26,15 @@ import { usePageAccess } from "@/providers/page-access"
  *
  * The table shows the definition the database owns — localized title and
  * description, lifecycle status, build implementation availability, and access
- * settings. Creation, deletion, and Home controls belong to later tickets; this
- * surface renders none of them for any caller.
+ * settings. Creation is Administrator-only; deletion and Home controls belong
+ * to later tickets.
  */
 export function PagesView() {
   const { t, i18n } = useTranslation()
   const { pages, isAdministrator, isLoading } = usePageAccess()
   const language = i18n.resolvedLanguage ?? i18n.language
   const [adminPageId, setAdminPageId] = useState<PageId | null>(null)
+  const [createOpen, setCreateOpen] = useState(false)
 
   if (isLoading || !pages) return <PagesPageSkeleton />
 
@@ -42,7 +44,14 @@ export function PagesView() {
 
   return (
     <main className="flex flex-col gap-6 p-6">
-      <h1 className="text-xl font-semibold">{t("pages.title")}</h1>
+      <div className="flex items-center justify-between gap-4">
+        <h1 className="text-xl font-semibold">{t("pages.title")}</h1>
+        {isAdministrator ? (
+          <Button type="button" onClick={() => setCreateOpen(true)}>
+            {t("pages.newPage")}
+          </Button>
+        ) : null}
+      </div>
       <Table>
         <TableHeader>
           <TableRow>
@@ -145,6 +154,9 @@ export function PagesView() {
           pageId={adminPageId}
           onClose={() => setAdminPageId(null)}
         />
+      ) : null}
+      {createOpen ? (
+        <CreatePageDialog onClose={() => setCreateOpen(false)} />
       ) : null}
     </main>
   )

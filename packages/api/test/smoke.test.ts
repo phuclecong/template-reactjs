@@ -4889,6 +4889,351 @@ describe("pages", () => {
       { type: "role", id: "rol_sole_a" },
     ])
   })
+
+  describe("create page", () => {
+    interface CreatedPageShape extends PageDefinitionShape {
+      accessMode: string
+      admins: PageSubjectShape[]
+      permissions: Array<PageSubjectShape & { level: string }>
+      createdBy: string | null
+      updatedBy: string | null
+    }
+
+    it("creates a Draft Page with the locked Administrator Role admin", async () => {
+      const admin = await login("admin@example.com", "adminpass")
+
+      const res = await api("/api/pages", {
+        method: "POST",
+        token: admin.accessToken,
+        body: {
+          slug: "reports",
+          title: { en: "Reports", vi: "Báo cáo" },
+          description: { en: "Read the latest numbers." },
+          icon: "chart-bar",
+          section: "manage",
+          order: 7,
+          accessMode: "private",
+          admins: [{ type: "role", id: "rol_member" }],
+          permissions: [{ type: "user", id: "usr_bob", level: "view" }],
+        },
+      })
+      expect(res.status).toBe(201)
+      const page = (await res.json()) as CreatedPageShape
+      expect(page).toMatchObject({
+        id: "reports",
+        system: false,
+        status: "draft",
+        isHome: false,
+        title: { en: "Reports", vi: "Báo cáo" },
+        description: { en: "Read the latest numbers." },
+        icon: "chart-bar",
+        section: "manage",
+        order: 7,
+        accessMode: "private",
+        createdBy: "usr_admin",
+        updatedBy: "usr_admin",
+      })
+      // The Administrator Role is injected first and deduplicated.
+      expect(page.admins.map((entry) => `${entry.type}:${entry.id}`)).toEqual([
+        "role:rol_admin",
+        "role:rol_member",
+      ])
+      expect(page.permissions).toContainEqual(
+        expect.objectContaining({ type: "user", id: "usr_bob", level: "view" })
+      )
+
+      // The new draft appears in the Administrator's list immediately.
+      const listRes = await api("/api/pages", { token: admin.accessToken })
+      const list = (await listRes.json()) as PageSummaryShape[]
+      expect(list.find((entry) => entry.id === "reports")).toMatchObject({
+        status: "draft",
+        access: { view: true, edit: true, administer: true },
+      })
+    })
+
+    function createPageBody(
+      overrides: Record<string, unknown> = {}
+    ): Record<string, unknown> {
+      return {
+        slug: "custom-report",
+        title: { en: "Custom Report" },
+        description: null,
+        icon: "file-text",
+        section: null,
+        order: 10,
+        accessMode: "public",
+        admins: [],
+        permissions: [],
+        ...overrides,
+      }
+    }
+
+    it("returns 409 for a duplicate slug and writes nothing", async () => {
+      const admin = await login("admin@example.com", "adminpass")
+      const first = await api("/api/pages", {
+        method: "POST",
+        token: admin.accessToken,
+        body: createPageBody({ slug: "unique-page" }),
+      })
+      expect(first.status).toBe(201)
+      const before = pages.all().length
+
+      const res = await api("/api/pages", {
+        method: "POST",
+        token: admin.accessToken,
+        body: createPageBody({ slug: "unique-page" }),
+      })
+      expect(res.status).toBe(409)
+      expect(((await res.json()) as { code: string }).code).toBe("duplicate_slug")
+      expect(pages.all()).toHaveLength(before)
+    })
+
+    it.each([
+      ["reserved slug", { slug: "login" }],
+      ["uppercase slug", { slug: "Custom-Report" }],
+      ["spaced slug", { slug: "custom report" }],
+      ["leading hyphen", { slug: "-custom" }],
+      ["trailing hyphen", { slug: "custom-" }],
+      ["empty slug", { slug: "" }],
+      ["non-string slug", { slug: 42 }],
+    ])("rejects a %s with 422 invalid_page", async (_label, overrides) => {
+      const admin = await login("admin@example.com", "adminpass")
+      const res = await api("/api/pages", {
+        method: "POST",
+        token: admin.accessToken,
+        body: createPageBody(overrides),
+      })
+      expect(res.status).toBe(422)
+      expect(((await res.json()) as { code: string }).code).toBe("invalid_page")
+    })
+
+    it("validates titles and descriptions", async () => {
+      const admin = await login("admin@example.com", "adminpass")
+      const cases: Array<Record<string, unknown>> = [
+        { title: undefined },
+        { title: {} },
+        { title: { en: "" } },
+        { title: { en: "   " } },
+        { title: { en: "x".repeat(101) } },
+        { title: { en: "Fine", vi: "x".repeat(101) } },
+        { description: { en: "x".repeat(501) } },
+        { description: { vi: "x".repeat(501) } },
+        { description: "not an object" },
+      ]
+      for (const overrides of cases) {
+        const body = createPageBody(overrides)
+        if ("title" in overrides && overrides.title === undefined) {
+          delete body.title
+        }
+        const res = await api("/api/pages", {
+          method: "POST",
+          token: admin.accessToken,
+          body,
+        })
+        expect(res.status).toBe(422)
+        expect(((await res.json()) as { code: string }).code).toBe(
+          "invalid_page"
+        )
+      }
+    })
+
+    it("validates icon, section, order, and access mode", async () => {
+      const admin = await login("admin@example.com", "adminpass")
+      const cases: Array<Record<string, unknown>> = [
+        { icon: "not-an-icon" },
+        { icon: undefined },
+        { section: "sidebar" },
+        { section: undefined },
+        { order: -1 },
+        { order: 1000 },
+        { order: 1.5 },
+        { order: "5" },
+        { accessMode: "secret" },
+        { accessMode: undefined },
+      ]
+      for (const overrides of cases) {
+        const body = createPageBody(overrides)
+        for (const [key, value] of Object.entries(overrides)) {
+          if (value === undefined) delete body[key]
+        }
+        const res = await api("/api/pages", {
+          method: "POST",
+          token: admin.accessToken,
+          body,
+        })
+        expect(res.status).toBe(422)
+        expect(((await res.json()) as { code: string }).code).toBe(
+          "invalid_page"
+        )
+      }
+    })
+
+    it("validates Page admins and permissions", async () => {
+      const admin = await login("admin@example.com", "adminpass")
+      const cases: Array<Record<string, unknown>> = [
+        { admins: [{ type: "user", id: "nope" }] },
+        { admins: [{ type: "role", id: "nope" }] },
+        // Administrators and the Administrator Role cannot be Page subjects.
+        { admins: [{ type: "user", id: "usr_admin" }] },
+        { permissions: [{ type: "role", id: "rol_admin", level: "view" }] },
+        // An inactive Role cannot be newly added.
+        { admins: [{ type: "role", id: "rol_writer" }] },
+        {
+          admins: [
+            { type: "role", id: "rol_member" },
+            { type: "role", id: "rol_member" },
+          ],
+        },
+        {
+          admins: [{ type: "role", id: "rol_member" }],
+          permissions: [{ type: "role", id: "rol_member", level: "view" }],
+        },
+        {
+          permissions: [
+            { type: "user", id: "usr_bob", level: "view" },
+            { type: "user", id: "usr_bob", level: "edit" },
+          ],
+        },
+        { permissions: [{ type: "user", id: "usr_bob", level: "admin" }] },
+        { admins: "not-an-array" },
+        { permissions: "not-an-array" },
+      ]
+      for (const overrides of cases) {
+        const res = await api("/api/pages", {
+          method: "POST",
+          token: admin.accessToken,
+          body: createPageBody(overrides),
+        })
+        expect(res.status).toBe(422)
+        expect(((await res.json()) as { code: string }).code).toBe(
+          "invalid_page"
+        )
+      }
+    })
+
+    it("accepts empty admins because the Administrator Role is injected", async () => {
+      const admin = await login("admin@example.com", "adminpass")
+      const res = await api("/api/pages", {
+        method: "POST",
+        token: admin.accessToken,
+        body: createPageBody({ slug: "empty-admins" }),
+      })
+      expect(res.status).toBe(201)
+      const page = (await res.json()) as CreatedPageShape
+      expect(page.admins.map((entry) => entry.id)).toEqual(["rol_admin"])
+    })
+
+    it("deduplicates a submitted Administrator Role admin", async () => {
+      const admin = await login("admin@example.com", "adminpass")
+      const res = await api("/api/pages", {
+        method: "POST",
+        token: admin.accessToken,
+        body: createPageBody({
+          slug: "deduped-admin",
+          admins: [{ type: "role", id: "rol_admin" }],
+        }),
+      })
+      expect(res.status).toBe(201)
+      const page = (await res.json()) as CreatedPageShape
+      expect(page.admins.map((entry) => entry.id)).toEqual(["rol_admin"])
+    })
+
+    it("rejects unauthenticated and non-Administrator callers", async () => {
+      const member = await login("member@example.com", "memberpass")
+      expect(
+        (
+          await api("/api/pages", {
+            method: "POST",
+            body: createPageBody(),
+          })
+        ).status
+      ).toBe(401)
+      expect(
+        (
+          await api("/api/pages", {
+            method: "POST",
+            token: member.accessToken,
+            body: createPageBody(),
+          })
+        ).status
+      ).toBe(403)
+      expect(pages.all().some((page) => page.id === "custom-report")).toBe(false)
+    })
+
+    it("keeps a new draft out of a regular User's list and navigation data", async () => {
+      const admin = await login("admin@example.com", "adminpass")
+      const member = await login("member@example.com", "memberpass")
+
+      const createRes = await api("/api/pages", {
+        method: "POST",
+        token: admin.accessToken,
+        body: createPageBody({ slug: "operations", section: "manage" }),
+      })
+      expect(createRes.status).toBe(201)
+
+      const adminList = (await (
+        await api("/api/pages", { token: admin.accessToken })
+      ).json()) as PageSummaryShape[]
+      expect(adminList.some((page) => page.id === "operations")).toBe(true)
+
+      const memberList = (await (
+        await api("/api/pages", { token: member.accessToken })
+      ).json()) as PageSummaryShape[]
+      expect(memberList.some((page) => page.id === "operations")).toBe(false)
+      // Navigation data is the same snapshot: no published Page entry exists.
+      expect(
+        memberList.some(
+          (page) => page.id === "operations" && page.status === "published"
+        )
+      ).toBe(false)
+    })
+
+    it("lets a Role Page admin from the create request read the draft", async () => {
+      const admin = await login("admin@example.com", "adminpass")
+      // Bob holds `rol_manager`, so a Role admin grants him access.
+      const bob = await login("bob@example.com", "bobpass")
+
+      const createRes = await api("/api/pages", {
+        method: "POST",
+        token: admin.accessToken,
+        body: createPageBody({
+          slug: "manager-draft",
+          admins: [{ type: "role", id: "rol_manager" }],
+        }),
+      })
+      expect(createRes.status).toBe(201)
+
+      expect(
+        (await api("/api/pages/manager-draft", { token: bob.accessToken }))
+          .status
+      ).toBe(200)
+
+      const bobList = (await (
+        await api("/api/pages", { token: bob.accessToken })
+      ).json()) as PageSummaryShape[]
+      expect(bobList.some((page) => page.id === "manager-draft")).toBe(true)
+    })
+
+    it("lets a User Page admin from the create request read the draft", async () => {
+      const admin = await login("admin@example.com", "adminpass")
+      const bob = await login("bob@example.com", "bobpass")
+
+      const createRes = await api("/api/pages", {
+        method: "POST",
+        token: admin.accessToken,
+        body: createPageBody({
+          slug: "user-admin-draft",
+          admins: [{ type: "user", id: "usr_bob" }],
+        }),
+      })
+      expect(createRes.status).toBe(201)
+
+      expect(
+        (await api("/api/pages/user-admin-draft", { token: bob.accessToken }))
+          .status
+      ).toBe(200)
+    })
+  })
 })
 
 describe("tasks page access enforcement", () => {

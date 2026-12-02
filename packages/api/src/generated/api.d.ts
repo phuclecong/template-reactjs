@@ -482,7 +482,11 @@ export interface paths {
          */
         get: operations["listPages"];
         put?: never;
-        post?: never;
+        /**
+         * Create a Draft Page
+         * @description Creates a Custom Page in the Draft state. Administrator-only. The slug is immutable and must be lowercase kebab-case, unique, and not reserved. Status is not accepted: a new Page is always `draft`. `system` and `isHome` are server-owned and always false. The Administrator Role is always stored as a locked Page admin; submitting it again is deduplicated, but it may not be submitted as a permission holder.
+         */
+        post: operations["createPage"];
         delete?: never;
         options?: never;
         head?: never;
@@ -986,6 +990,18 @@ export interface components {
             access: components["schemas"]["PageAccess"];
             /** @description Full settings only for a Page the caller administers (Administrator or one of that Page's Page admins); otherwise null. */
             settings?: components["schemas"]["Page"] | null;
+        };
+        PageCreateRequest: {
+            slug: components["schemas"]["PageId"];
+            title: components["schemas"]["PageLocalizedText"];
+            description?: components["schemas"]["PageDescription"] | null;
+            icon: components["schemas"]["PageIcon"];
+            section: components["schemas"]["PageSection"] | null;
+            order: number;
+            accessMode: components["schemas"]["PageAccessMode"];
+            /** @description Page admins. The Administrator Role is always injected, so this may be empty. */
+            admins: components["schemas"]["PageSubjectRef"][];
+            permissions: components["schemas"]["PagePermissionRef"][];
         };
         PageSettingsRequest: {
             accessMode: components["schemas"]["PageAccessMode"];
@@ -1916,6 +1932,42 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+        };
+    };
+    createPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PageCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The created Draft Page. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            /** @description The Page definition is invalid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     getPage: {

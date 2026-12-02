@@ -1122,6 +1122,42 @@ paths:
                   $ref: "#/components/schemas/PageSummary"
         "401":
           $ref: "#/components/responses/Unauthorized"
+    post:
+      tags: [pages]
+      operationId: createPage
+      summary: Create a Draft Page
+      description: >-
+        Creates a Custom Page in the Draft state. Administrator-only. The slug is
+        immutable and must be lowercase kebab-case, unique, and not reserved.
+        Status is not accepted: a new Page is always `draft`. `system` and
+        `isHome` are server-owned and always false. The Administrator Role is
+        always stored as a locked Page admin; submitting it again is
+        deduplicated, but it may not be submitted as a permission holder.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PageCreateRequest"
+      responses:
+        "201":
+          description: The created Draft Page.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Page"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          description: The Page definition is invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
   /pages/{id}:
     get:
@@ -2156,6 +2192,42 @@ components:
           description: >-
             Full settings only for a Page the caller administers (Administrator
             or one of that Page's Page admins); otherwise null.
+    PageCreateRequest:
+      type: object
+      required:
+        [slug, title, icon, section, order, accessMode, admins, permissions]
+      properties:
+        slug:
+          $ref: "#/components/schemas/PageId"
+        title:
+          $ref: "#/components/schemas/PageLocalizedText"
+        description:
+          allOf:
+            - $ref: "#/components/schemas/PageDescription"
+          nullable: true
+        icon:
+          $ref: "#/components/schemas/PageIcon"
+        section:
+          allOf:
+            - $ref: "#/components/schemas/PageSection"
+          nullable: true
+        order:
+          type: integer
+          minimum: 0
+          maximum: 999
+        accessMode:
+          $ref: "#/components/schemas/PageAccessMode"
+        admins:
+          type: array
+          description: >-
+            Page admins. The Administrator Role is always injected, so this may
+            be empty.
+          items:
+            $ref: "#/components/schemas/PageSubjectRef"
+        permissions:
+          type: array
+          items:
+            $ref: "#/components/schemas/PagePermissionRef"
     PageSettingsRequest:
       type: object
       required: [accessMode, admins, permissions]
