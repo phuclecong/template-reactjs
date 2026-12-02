@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest"
 
 import { signToken } from "../src/auth"
-import { pages, resetDb } from "../src/collections"
-import { requireEndpoint } from "../src/page-endpoint-access"
+import { pages, resetDb, users } from "../src/collections"
+import { endpointAllows, requireEndpoint } from "../src/page-endpoint-access"
 
 const BASE_URL = "http://localhost"
 
@@ -30,6 +30,40 @@ function adminToken(): string {
 
 function endpoint(path: string, method = "GET") {
   return { method, path }
+}
+
+function seededUser(id: string) {
+  const user = users.findFirst((query) => query.where({ id }))
+  if (!user) throw new Error(`${id} User seed missing`)
+  return user
+}
+
+function findPage(id: string) {
+  const page = pages.findFirst((query) => query.where({ id }))
+  if (!page) throw new Error(`${id} Page seed missing`)
+  return page
+}
+
+async function setPageAccess(
+  id: string,
+  accessMode: "public" | "private",
+  permissions: Array<{
+    type: "role" | "user"
+    id: string
+    level: "view" | "edit"
+  }> = []
+): Promise<void> {
+  await pages.update(findPage(id), {
+    data(draft) {
+      draft.accessMode = accessMode
+      draft.permissions = permissions
+    },
+    strict: true,
+  })
+}
+
+function deletePage(id: string): void {
+  pages.delete(findPage(id))
 }
 
 beforeEach(async () => {
@@ -129,5 +163,58 @@ describe("requireEndpoint", () => {
       "view"
     )
     expect("actor" in guard).toBe(true)
+  })
+})
+
+/**
+ * The Live channel is served by the browser-only `sse` transport, so Node
+ * cannot issue a real request. These tests exercise the same resolver decision
+ * the live handler uses: a matching claim whose Page grants view.
+ */
+describe("shared endpoint claims", () => {
+  it("opens the Live channel through Tasks view alone", async () => {
+    await setPageAccess("tasks", "public")
+    expect(
+      endpointAllows(seededUser("usr_member"), endpoint("/api/events"), "view")
+    ).toBe(true)
+  })
+
+  it("opens the Live channel through Dashboard view alone", async () => {
+    await setPageAccess("tasks", "private")
+    expect(
+      endpointAllows(seededUser("usr_member"), endpoint("/api/events"), "view")
+    ).toBe(true)
+  })
+
+  it("denies the Live channel when neither Page grants view", async () => {
+    await setPageAccess("tasks", "private")
+    await setPageAccess("dashboard", "private")
+    expect(
+      endpointAllows(seededUser("usr_member"), endpoint("/api/events"), "view")
+    ).toBe(false)
+  })
+
+  it("fails the Live channel closed when both definitions are deleted, even for an Administrator", () => {
+    deletePage("tasks")
+    deletePage("dashboard")
+    expect(
+      endpointAllows(seededUser("usr_admin"), endpoint("/api/events"), "view")
+    ).toBe(false)
+  })
+
+  it("returns 401 for the Live channel without a session", () => {
+    const guard = requireEndpoint(
+      request("/api/events"),
+      endpoint("/api/events"),
+      "view"
+    )
+    expect("response" in guard).toBe(true)
+    if ("response" in guard) expect(guard.response.status).toBe(401)
+  })
+
+  it("grants the User catalogue through the Tasks claim", () => {
+    expect(
+      endpointAllows(seededUser("usr_member"), endpoint("/api/users"), "view")
+    ).toBe(true)
   })
 })

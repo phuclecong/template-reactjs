@@ -6,7 +6,6 @@ import {
   type TaskLiveEvent,
 } from "./live-events"
 import { endpointAllows } from "./page-endpoint-access"
-import { pageAccessOf } from "./page-service"
 import { getUserByAccessToken } from "./service"
 
 /**
@@ -42,24 +41,15 @@ export function createLiveHandlers({
         const token = url.searchParams.get("access_token")
 
         const actor = getUserByAccessToken(token)
-        // The task live channel feeds both the Tasks table and the Dashboard
-        // summary, so either Page's view level opens it (ADR-0027). The
-        // Custom Pages' manifests also claim GET /api/events, so a matching
-        // claim may grant it too (ADR-0028, expand half).
-        const accessOf = actor ? pageAccessOf(actor) : null
-        const staticAllows =
-          accessOf !== null &&
-          (accessOf("tasks").view || accessOf("dashboard").view)
+        // The Tasks and Dashboard manifests both claim GET /api/events at view,
+        // so either Page's view level opens the channel. A claim grants only
+        // while its Page definition exists, so deleting both Pages fails the
+        // channel closed even for an Administrator (ADR-0028).
         const claimAllows =
           actor !== null &&
-          endpointAllows(
-            actor,
-            { method: "GET", path: new URL(request.url).pathname },
-            "view"
-          )
-        const mayViewChannel = staticAllows || claimAllows
+          endpointAllows(actor, { method: "GET", path: url.pathname }, "view")
 
-        if (channel !== CHANNEL || !actor || !mayViewChannel) {
+        if (channel !== CHANNEL || !actor || !claimAllows) {
           client.error()
           return
         }
