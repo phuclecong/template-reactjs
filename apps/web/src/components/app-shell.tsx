@@ -15,14 +15,18 @@ import {
   SidebarTrigger,
 } from "@workspace/ui/components/sidebar"
 import { TooltipProvider } from "@workspace/ui/components/tooltip"
+import { resolveLocalizedText } from "@workspace/api/page-definition"
 
 import { AppSidebar } from "@/components/app-sidebar"
 import { IntentLink } from "@/components/intent-link"
 import type { ShellUser } from "@/providers/auth-provider"
+import { usePageAccess } from "@/providers/page-access"
 
 /**
- * Route segment → translation key, used to label breadcrumb crumbs for the
- * known authenticated pages. Unknown segments fall back to the raw slug.
+ * Chrome route segment → translation key. Page segments use the Page
+ * definition's localized title instead (ADR-0028); these keys label the Pages
+ * and Profile surfaces, which are not Pages, and act as a fallback while the
+ * access snapshot resolves. Unknown segments fall back to the raw slug.
  */
 type SegmentLabelKey =
   | "shell.nav.tasks"
@@ -70,32 +74,51 @@ export function AppShell({
   user: ShellUser
   children: React.ReactNode
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const { pathname } = useLocation()
+  const { pages, homePath, isLoading } = usePageAccess()
+  const language = i18n.resolvedLanguage ?? i18n.language
   // Read once on mount so later toggles (which write the cookie) do not
   // overwrite the provider's internal state.
   const [defaultOpen] = React.useState(() => readSidebarCookie(true))
 
-  // Strip only a leading "dashboard" segment: /tasks is already top-level,
-  // while a hypothetical /dashboard/anything keeps sensible nested crumbs.
+  // The home Page owns `/`, so its slug is not repeated as a nested crumb.
+  // Everything else keeps top-level segments (`/tasks`, `/tasks/123`). While
+  // the snapshot resolves the home slug is unknown, so show only the root to
+  // avoid briefly rendering the home slug twice.
   const segments = (pathname ?? "").split("/").filter(Boolean)
-  const routeSegments =
-    segments[0] === "dashboard" ? segments.slice(1) : segments
+  const homeSlug = homePath?.replace(/^\//, "")
+  const routeSegments = isLoading
+    ? []
+    : homeSlug && segments[0] === homeSlug
+      ? segments.slice(1)
+      : segments
+
+  const labelForSegment = (segment: string) => {
+    const page = pages?.find((summary) => summary.id === segment)
+    if (page) return resolveLocalizedText(page.title, language)
+    const labelKey = SEGMENT_LABELS[segment]
+    return labelKey ? t(labelKey) : segment
+  }
+
+  const homePage = homePath
+    ? pages?.find((summary) => `/${summary.id}` === homePath)
+    : undefined
+  const rootLabel = homePage
+    ? resolveLocalizedText(homePage.title, language)
+    : t("shell.title")
 
   const crumbs = [
     {
-      href: "/dashboard",
-      label: t("shell.title"),
-      isCurrent: pathname === "/dashboard",
+      href: homePath ?? "/",
+      label: rootLabel,
+      isCurrent: routeSegments.length === 0,
     },
-    ...routeSegments.map((segment, index) => {
-      const labelKey = SEGMENT_LABELS[segment]
-      return {
-        href: `/${routeSegments.slice(0, index + 1).join("/")}`,
-        label: labelKey ? t(labelKey) : segment,
-        isCurrent: index === routeSegments.length - 1,
-      }
-    }),
+    ...routeSegments.map((segment, index) => ({
+      href: `/${routeSegments.slice(0, index + 1).join("/")}`,
+      label: labelForSegment(segment),
+      isCurrent: index === routeSegments.length - 1,
+    })),
   ]
 
   return (

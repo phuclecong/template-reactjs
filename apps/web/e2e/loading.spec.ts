@@ -2,8 +2,8 @@ import { expect, test } from "@playwright/test"
 
 import { login } from "./helpers"
 
-const SETTINGS_ROUTE_MODULE = /\/src\/routes\/settings\.tsx/
-const USERS_ROUTE_MODULE = /\/src\/routes\/users\.tsx/
+const SETTINGS_ROUTE_MODULE = /\/src\/pages\/settings\/index\.tsx/
+const USERS_ROUTE_MODULE = /\/src\/pages\/users\/index\.tsx/
 const REGISTER_ROUTE_MODULE = /\/src\/routes\/register\.tsx/
 
 const SESSION = JSON.stringify({
@@ -31,7 +31,10 @@ test("route chunks load on intent only, never at startup or while idle", async (
   const routeModuleRequests: string[] = []
   page.on("request", (request) => {
     const url = request.url()
-    if (/\/src\/routes\/[a-z]+\.tsx/.test(url)) routeModuleRequests.push(url)
+    const isRouteChunk =
+      /\/src\/routes\/[a-z-]+\.tsx/.test(url) ||
+      /\/src\/pages\/[a-z-]+\/index\.tsx/.test(url)
+    if (isRouteChunk) routeModuleRequests.push(url)
   })
 
   await page.goto("/login")

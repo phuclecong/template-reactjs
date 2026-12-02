@@ -33,7 +33,12 @@ function mockAccessToken(sub: string, roleIds: string[]): string {
   return `mock.${payload}`
 }
 
-const SETTINGS_ROUTE_MODULE = /\/src\/routes\/settings\.tsx/
+// A static route chunk, so the request is made while the document loads and
+// Playwright can intercept it. Page chunks under `/src/pages` load after the
+// MSW service worker is serving requests, and Playwright does not intercept
+// requests that a Service Worker handles. The shared `RetryableLazy` boundary
+// is the same for both paths.
+const PROFILE_ROUTE_MODULE = /\/src\/routes\/profile\.tsx/
 
 async function seedSession(page: Page) {
   await page.addInitScript(
@@ -49,11 +54,11 @@ test("a failed route chunk shows a retry action and never a blank route", async 
   page,
 }) => {
   await seedSession(page)
-  await page.route(SETTINGS_ROUTE_MODULE, (route) =>
+  await page.route(PROFILE_ROUTE_MODULE, (route) =>
     route.fulfill({ status: 404, body: "missing chunk" })
   )
 
-  await page.goto("/settings", { waitUntil: "domcontentloaded" })
+  await page.goto("/profile", { waitUntil: "domcontentloaded" })
 
   const retry = page.getByRole("button", { name: "Try again" })
   await expect(retry).toBeVisible()
@@ -66,8 +71,10 @@ test("a failed route chunk shows a retry action and never a blank route", async 
   await expect(page.locator("#root")).not.toBeEmpty()
 
   // Recoverable, not a dead end: stop failing the import and retry.
-  await page.unroute(SETTINGS_ROUTE_MODULE)
+  await page.unroute(PROFILE_ROUTE_MODULE)
   await retry.click()
 
-  await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible()
+  await expect(
+    page.getByRole("heading", { name: "Edit profile" })
+  ).toBeVisible()
 })

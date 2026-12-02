@@ -18,18 +18,36 @@ async function openRolesPopover(page: Page, name: string) {
   await expect(page.getByRole("dialog")).toBeVisible()
 }
 
-/** Directly replaces a Page's access settings through the mock API. */
-async function setPageAccess(page: Page, pageId: string, body: unknown) {
+/** A mock bearer token for the seeded Administrator. */
+function adminAccessToken(): string {
+  const payload = Buffer.from(
+    JSON.stringify({
+      sub: "usr_admin",
+      roleIds: ["rol_admin"],
+      type: "access",
+      passwordVersion: 0,
+    }),
+    "utf8"
+  ).toString("base64url")
+  return `mock.${payload}`
+}
+
+/**
+ * Directly replaces a Page's access settings as an Administrator. Page
+ * definitions are not persisted in the mock (ADR-0028), so this runs while the
+ * User under test is signed in; the shared snapshot is then refreshed through
+ * TanStack Query's visibility hook rather than a document reload.
+ */
+async function setPageAccessAsAdmin(
+  page: Page,
+  pageId: string,
+  body: unknown
+) {
   await page.evaluate(
-    async ({ id, settings }) => {
-      const raw = sessionStorage.getItem("auth.session")
-      const token =
-        raw === null
-          ? null
-          : ((JSON.parse(raw) as { token?: string }).token ?? null)
+    async ({ id, settings, token }) => {
       const headers = {
         "content-type": "application/json",
-        ...(token ? { authorization: `Bearer ${token}` } : {}),
+        authorization: `Bearer ${token}`,
       }
 
       let workerReady = false
@@ -55,15 +73,12 @@ async function setPageAccess(page: Page, pageId: string, body: unknown) {
         throw new Error(`Failed to set Page access: ${response.status}`)
       }
     },
-    { id: pageId, settings: body }
+    { id: pageId, settings: body, token: adminAccessToken() }
   )
-}
 
-/** Signs out through the sidebar footer, back to the login page. */
-async function signOut(page: Page) {
-  await page.locator('[data-sidebar="footer"]').getByRole("button").click()
-  await page.getByRole("menuitem", { name: "Sign out" }).click()
-  await expect(page).toHaveURL(/\/login$/)
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event("visibilitychange"))
+  )
 }
 
 test("admin manages Role sets and deletes a user", async ({ page }) => {
@@ -261,15 +276,14 @@ test("member sees the users list read-only with every held Role", async ({
 test("a member with Users edit manages non-Administrators and cannot mint or delete Administrators", async ({
   page,
 }) => {
-  await login(page, "admin@example.com", "adminpass")
-  await setPageAccess(page, "users", {
+  await login(page, "member@example.com", "memberpass")
+  await expect(page.getByRole("link", { name: "Users" })).toBeVisible()
+  await setPageAccessAsAdmin(page, "users", {
     accessMode: "private",
     admins: [{ type: "role", id: "rol_admin" }],
     permissions: [{ type: "role", id: "rol_member", level: "edit" }],
   })
-  await signOut(page)
 
-  await login(page, "member@example.com", "memberpass")
   await openUsers(page)
 
   // The Administrator Role is never offered to a non-Administrator editor.

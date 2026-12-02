@@ -544,6 +544,12 @@ export const vi: Translation = {
     goHome: "Đi tới {{page}}",
     goProfile: "Đi tới Hồ sơ",
   },
+  notImplemented: {
+    title: "Chưa được triển khai",
+    body: "Trang {{page}} đã được xuất bản nhưng thành phần của trang chưa có trong bản dựng này.",
+    bodyGeneric:
+      "Thành phần của trang đã xuất bản này chưa có trong bản dựng này.",
+  },
   pages: {
     title: "Trang",
     loading: "Đang tải trang…",

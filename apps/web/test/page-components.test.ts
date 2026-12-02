@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vitest"
+
+import {
+  PAGE_MANIFEST_SLUGS,
+  hasPageComponent,
+  hasPageManifest,
+  loadPageComponent,
+} from "@/pages/page-components"
+
+describe("page component map", () => {
+  it.each(["dashboard", "tasks", "users", "roles", "settings"])(
+    "maps the %s Page directory to a lazy component",
+    (slug) => {
+      expect(hasPageComponent(slug)).toBe(true)
+    }
+  )
+
+  it.each(["auth", "no-access", "page-admin", "profile", "pages", "nope"])(
+    "does not treat %s as a Page component directory",
+    (slug) => {
+      expect(hasPageComponent(slug)).toBe(false)
+    }
+  )
+
+  it("loads a Page component as the default export lazy expects", async () => {
+    const module = await loadPageComponent("dashboard")
+
+    expect(typeof module.default).toBe("function")
+  })
+
+  it("rejects an unknown slug instead of loading an unrelated module", () => {
+    expect(() => loadPageComponent("nope")).toThrow(/No Page component/)
+    expect(() => loadPageComponent("toString")).toThrow(/No Page component/)
+  })
+
+  it("exposes no manifests until page.config.ts files ship", () => {
+    expect(PAGE_MANIFEST_SLUGS.size).toBe(0)
+    expect(hasPageManifest("dashboard")).toBe(false)
+  })
+})

@@ -14,7 +14,6 @@ import {
   type PageId,
 } from "@workspace/api/page-access"
 
-import { pageById } from "@/pages/registry"
 import type { SessionUser } from "@/providers/auth-provider"
 import { roleIdsOf } from "@/utils/role-titles"
 import { apiUrl } from "@/utils/api-url"
@@ -46,6 +45,11 @@ export function usePageAccess() {
       queryKey: PAGE_ACCESS_QUERY_KEY,
       enabled: authenticated,
       staleTime: 0,
+      // Page changes are not Live events (ADR-0028). Refreshing the shared
+      // snapshot when the tab regains focus is how access edits take effect on
+      // the User's next fetch without a reload. Refine disables this by
+      // default, so opt in for this query.
+      refetchOnWindowFocus: true,
     },
   })
 
@@ -83,8 +87,8 @@ export function usePageAccess() {
   const homePath = useMemo(() => {
     if (!pages) return null
     const homeId = resolveHomePageId(pages)
-    if (!homeId) return null
-    return pageById(homeId).path
+    // The Page definition's slug is its route: `/{slug}` (ADR-0028).
+    return homeId ? `/${homeId}` : null
   }, [pages])
 
   return {

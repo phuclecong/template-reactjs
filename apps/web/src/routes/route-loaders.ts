@@ -1,15 +1,20 @@
 import type { ComponentType } from "react"
 
+import {
+  hasPageComponent,
+  loadPageComponent,
+} from "@/pages/page-components"
+
 type RouteModule = { default: ComponentType }
 
 /**
- * Shared map from URL path to the route's dynamic import. It is the single
- * source of truth for both `React.lazy` in `App` and intent prefetching, so a
- * hovered link warms the exact module the route will render.
+ * Static route chunks. Page routes are data-driven (ADR-0028): `/{slug}` is
+ * served by the governed catch-all, so its component comes from the Page
+ * component map rather than a static entry here. Only the routes that never
+ * resolve to a Page live in this map.
  *
- * Route modules export named components; the adapters give `React.lazy` the
- * default export it expects. Nothing here is invoked at module load, so no
- * route chunk is requested at startup or while idle.
+ * Nothing here is invoked at module load, so no route chunk is requested at
+ * startup or while idle.
  */
 export const routeLoaders = {
   "/login": () =>
@@ -28,26 +33,6 @@ export const routeLoaders = {
     import("@/routes/reset-password").then((module) => ({
       default: module.ResetPasswordPage,
     })),
-  "/dashboard": () =>
-    import("@/routes/dashboard").then((module) => ({
-      default: module.DashboardPage,
-    })),
-  "/tasks": () =>
-    import("@/routes/tasks").then((module) => ({
-      default: module.TasksPage,
-    })),
-  "/users": () =>
-    import("@/routes/users").then((module) => ({
-      default: module.UsersPage,
-    })),
-  "/roles": () =>
-    import("@/routes/roles").then((module) => ({
-      default: module.RolesPage,
-    })),
-  "/settings": () =>
-    import("@/routes/settings").then((module) => ({
-      default: module.SettingsPage,
-    })),
   "/pages": () =>
     import("@/routes/pages").then((module) => ({
       default: module.PagesPage,
@@ -64,12 +49,26 @@ export function isRoutePath(path: string): path is RoutePath {
   return Object.hasOwn(routeLoaders, path)
 }
 
+/** The Page slug a path belongs to: `/tasks/123?x=1` -> `tasks`. */
+function slugFromPath(path: string): string | null {
+  const pathname = path.split(/[?#]/, 1)[0] ?? ""
+  return pathname.split("/").filter(Boolean)[0] ?? null
+}
+
 /**
- * Warms a route chunk on user intent. Unknown paths (for example a future
- * route) are ignored, and a failed optimistic import is swallowed: the route
- * render itself owns the real failure surface.
+ * Warms a route chunk on user intent. Static routes load their own chunk; a
+ * dynamic `/{slug}` path warms the exact Page component the catch-all will
+ * render, so code splitting and the "no chunk at startup" contract hold.
+ * Unknown paths are ignored, and a failed optimistic import is swallowed: the
+ * route render itself owns the real failure surface.
  */
 export function prefetchRoute(path: string): Promise<unknown> {
-  if (!isRoutePath(path)) return Promise.resolve()
-  return routeLoaders[path]().catch(() => undefined)
+  if (isRoutePath(path)) {
+    return routeLoaders[path]().catch(() => undefined)
+  }
+
+  const slug = slugFromPath(path)
+  if (slug === null || !hasPageComponent(slug)) return Promise.resolve()
+
+  return loadPageComponent(slug).catch(() => undefined)
 }

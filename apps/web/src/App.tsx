@@ -5,16 +5,13 @@ import { RetryableLazy } from "@/components/retryable-lazy"
 import { ThemeProvider } from "@/components/theme-provider"
 import {
   AuthPageSkeleton,
-  DashboardPageSkeleton,
   PagesPageSkeleton,
   ProfilePageSkeleton,
-  SettingsPageSkeleton,
-  TablePageSkeleton,
 } from "@/components/page-skeletons"
 import { Providers } from "@/providers"
 import { ProtectedRoute, RedirectIfAuthed } from "@/routes/protected-route"
 import { AppShellLayout } from "@/routes/app-shell-layout"
-import { AdminOnlyRoute, GovernedPageGuard, HomeRedirect } from "@/routes/page-guard"
+import { AdminOnlyRoute, DynamicPageRoute, HomeRedirect } from "@/routes/page-guard"
 import { routeLoaders, type RoutePath } from "@/routes/route-loaders"
 
 // Route views are split out of the entry chunk. `routeLoaders` is also used by
@@ -83,56 +80,10 @@ export function App() {
             />
             <Route element={<ProtectedRoute />}>
               <Route element={<AppShellLayout />}>
-                {/* The home rule resolves `/` to Dashboard, the first accessible
-                    Page, or the in-shell No-access page (ADR-0027). */}
+                {/* The home rule resolves `/` to the DB Home Page when the
+                    caller can view it, otherwise the first accessible Published
+                    Page, otherwise the in-shell No-access page (ADR-0028). */}
                 <Route path="/" element={<HomeRedirect />} />
-                <Route element={<GovernedPageGuard />}>
-                  <Route
-                    path="/dashboard"
-                    element={
-                      <LazyRoute
-                        path="/dashboard"
-                        fallback={<DashboardPageSkeleton />}
-                      />
-                    }
-                  />
-                  <Route
-                    path="/tasks"
-                    element={
-                      <LazyRoute
-                        path="/tasks"
-                        fallback={<TablePageSkeleton kind="tasks" />}
-                      />
-                    }
-                  />
-                  <Route
-                    path="/users"
-                    element={
-                      <LazyRoute
-                        path="/users"
-                        fallback={<TablePageSkeleton kind="users" />}
-                      />
-                    }
-                  />
-                  <Route
-                    path="/roles"
-                    element={
-                      <LazyRoute
-                        path="/roles"
-                        fallback={<TablePageSkeleton kind="roles" />}
-                      />
-                    }
-                  />
-                  <Route
-                    path="/settings"
-                    element={
-                      <LazyRoute
-                        path="/settings"
-                        fallback={<SettingsPageSkeleton />}
-                      />
-                    }
-                  />
-                </Route>
                 <Route element={<AdminOnlyRoute />}>
                   <Route
                     path="/pages"
@@ -153,6 +104,10 @@ export function App() {
                     />
                   }
                 />
+                {/* One governed catch-all for every data-driven Page. The
+                    explicit routes above win by ranking, so `/`, `/pages`, and
+                    `/profile` never resolve as Pages. */}
+                <Route path=":slug/*" element={<DynamicPageRoute />} />
               </Route>
             </Route>
           </Routes>

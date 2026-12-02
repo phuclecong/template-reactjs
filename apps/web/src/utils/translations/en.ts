@@ -542,6 +542,12 @@ export const en = {
     goHome: "Go to {{page}}",
     goProfile: "Go to Profile",
   },
+  notImplemented: {
+    title: "Not implemented yet",
+    body: "The {{page}} page is published, but its component is not included in this build.",
+    bodyGeneric:
+      "This published page's component is not included in this build.",
+  },
   pages: {
     title: "Pages",
     loading: "Loading pages…",
