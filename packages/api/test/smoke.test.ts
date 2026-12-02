@@ -5657,6 +5657,178 @@ describe("patch pages", () => {
   })
 })
 
+describe("delete pages", () => {
+  async function createDraft(adminToken: string, slug: string) {
+    const res = await api("/api/pages", {
+      method: "POST",
+      token: adminToken,
+      body: {
+        slug,
+        title: { en: "Custom Report" },
+        description: null,
+        icon: "file-text",
+        section: null,
+        order: 10,
+        accessMode: "public",
+        admins: [],
+        permissions: [],
+      },
+    })
+    expect(res.status).toBe(201)
+    return (await res.json()) as PageDefinitionShape
+  }
+
+  it("hard-deletes a Custom Page for an Administrator and removes it from the list", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+    await createDraft(admin.accessToken, "custom-report")
+
+    const res = await api("/api/pages/custom-report", {
+      method: "DELETE",
+      token: admin.accessToken,
+    })
+    expect(res.status).toBe(204)
+    expect(await res.text()).toBe("")
+    expect(
+      pages.findFirst((query) => query.where({ id: "custom-report" }))
+    ).toBeUndefined()
+
+    const list = (await (
+      await api("/api/pages", { token: admin.accessToken })
+    ).json()) as PageSummaryShape[]
+    expect(list.some((page) => page.id === "custom-report")).toBe(false)
+  })
+
+  it("rejects unauthenticated and non-Administrator callers, including a Page admin", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+    const member = await login("member@example.com", "memberpass")
+    const bob = await login("bob@example.com", "bobpass")
+    await createDraft(admin.accessToken, "custom-report")
+
+    expect(
+      (await api("/api/pages/custom-report", { method: "DELETE" })).status
+    ).toBe(401)
+    expect(
+      (
+        await api("/api/pages/custom-report", {
+          method: "DELETE",
+          token: bob.accessToken,
+        })
+      ).status
+    ).toBe(403)
+
+    // A Page admin administers the Page, but deletion stays Administrator-only.
+    const tasksPage = pages.findFirst((query) => query.where({ id: "tasks" }))
+    expect(tasksPage).toBeTruthy()
+    if (!tasksPage) throw new Error("tasks page seed missing")
+    await pages.update(tasksPage, {
+      data(draft) {
+        draft.admins = [
+          { type: "role", id: "rol_admin" },
+          { type: "user", id: "usr_member" },
+        ]
+      },
+      strict: true,
+    })
+    expect(
+      (
+        await api("/api/pages/tasks", {
+          method: "DELETE",
+          token: member.accessToken,
+        })
+      ).status
+    ).toBe(403)
+
+    expect(
+      pages.findFirst((query) => query.where({ id: "custom-report" }))
+    ).toBeTruthy()
+    expect(pages.findFirst((query) => query.where({ id: "tasks" }))).toBeTruthy()
+  })
+
+  it("refuses to delete a System Page and the current Home Page", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+
+    const systemRes = await api("/api/pages/users", {
+      method: "DELETE",
+      token: admin.accessToken,
+    })
+    expect(systemRes.status).toBe(409)
+    expect(((await systemRes.json()) as { code: string }).code).toBe(
+      "system_page"
+    )
+    expect(
+      pages.findFirst((query) => query.where({ id: "users" }))
+    ).toBeTruthy()
+
+    const homeRes = await api("/api/pages/dashboard", {
+      method: "DELETE",
+      token: admin.accessToken,
+    })
+    expect(homeRes.status).toBe(409)
+    expect(((await homeRes.json()) as { code: string }).code).toBe("home_page")
+    expect(
+      pages.findFirst((query) => query.where({ id: "dashboard" }))
+    ).toBeTruthy()
+  })
+
+  it("returns 404 for an unknown or invalid slug", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+    expect(
+      (
+        await api("/api/pages/unknown-page", {
+          method: "DELETE",
+          token: admin.accessToken,
+        })
+      ).status
+    ).toBe(404)
+    expect(
+      (
+        await api("/api/pages/Not_A_Slug", {
+          method: "DELETE",
+          token: admin.accessToken,
+        })
+      ).status
+    ).toBe(404)
+  })
+
+  it("fails closed for a deleted Page's endpoint claims, and resetDb restores them", async () => {
+    const admin = await login("admin@example.com", "adminpass")
+    const member = await login("member@example.com", "memberpass")
+
+    expect(
+      (await api("/api/tasks", { token: member.accessToken })).status
+    ).toBe(200)
+
+    // Tasks is a seeded Custom Page and Dashboard is home, so it is deletable.
+    expect(
+      (
+        await api("/api/pages/tasks", {
+          method: "DELETE",
+          token: admin.accessToken,
+        })
+      ).status
+    ).toBe(204)
+
+    // The deleted definition's manifest claim grants nothing, even to an
+    // Administrator, so both reads and writes fail closed.
+    expect(
+      (await api("/api/tasks", { token: member.accessToken })).status
+    ).toBe(403)
+    expect((await api("/api/tasks", { token: admin.accessToken })).status).toBe(
+      403
+    )
+
+    await resetDb()
+    const restoredAdmin = await login("admin@example.com", "adminpass")
+    const restoredMember = await login("member@example.com", "memberpass")
+    expect(
+      (await api("/api/tasks", { token: restoredMember.accessToken })).status
+    ).toBe(200)
+    expect(
+      (await api("/api/tasks", { token: restoredAdmin.accessToken })).status
+    ).toBe(200)
+  })
+})
+
 describe("tasks page access enforcement", () => {
   async function setTasksAccess(adminToken: string, body: unknown) {
     const res = await api("/api/pages/tasks", {

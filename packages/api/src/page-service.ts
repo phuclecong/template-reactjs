@@ -105,6 +105,10 @@ export type UpdatePageResult =
   | { ok: true; page: PageProjection }
   | { ok: false; status: number; code: string; message: string }
 
+export type DeletePageResult =
+  | { ok: true }
+  | { ok: false; status: number; code: string; message: string }
+
 function findPage(pageId: PageId): PageEntity | undefined {
   return pages.findFirst((query) => query.where({ id: pageId }))
 }
@@ -927,4 +931,58 @@ export async function updatePage(
   })
 
   return { ok: true, page: projectPage(updated) }
+}
+
+/**
+ * Hard-deletes a Custom Page (ADR-0028). Deletion is an Administrator act even
+ * when a caller is a Page admin, so a delegated Page admin can never remove the
+ * Page they administer. System Pages are protected, and the current Home Page
+ * cannot be deleted until another Page is made home. The Page definition is the
+ * source of truth for endpoint claims, so removing it makes its claims grant
+ * nothing: every endpoint guarded by them fails closed.
+ */
+export async function deletePage(
+  actor: UserEntity,
+  pageId: PageId
+): Promise<DeletePageResult> {
+  const stored = findPage(pageId)
+  if (!stored) {
+    return {
+      ok: false,
+      status: 404,
+      code: "not_found",
+      message: "Page not found.",
+    }
+  }
+
+  if (!isActorAdministrator(actor)) {
+    return {
+      ok: false,
+      status: 403,
+      code: "forbidden",
+      message: "Only an Administrator can delete a Page.",
+    }
+  }
+
+  if (stored.system) {
+    return {
+      ok: false,
+      status: 409,
+      code: "system_page",
+      message: "System Pages cannot be deleted.",
+    }
+  }
+
+  if (stored.isHome) {
+    return {
+      ok: false,
+      status: 409,
+      code: "home_page",
+      message:
+        "The current Home Page cannot be deleted; make another Page home first.",
+    }
+  }
+
+  pages.delete(stored)
+  return { ok: true }
 }
