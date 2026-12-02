@@ -6,7 +6,7 @@ import { apiUrl } from "@/utils/api-url"
 import { ensureMockWorker } from "@/utils/mock-worker"
 
 /**
- * SSE LiveProvider (ADR-0020). `@refinedev/simple-rest` ships no LiveProvider,
+ * SSE LiveProvider (ADR-0027). `@refinedev/simple-rest` ships no LiveProvider,
  * so this module owns the transport: one native `EventSource` per Refine
  * subscription, channel and event-type filtering, and the connection status the
  * Dashboard header renders.

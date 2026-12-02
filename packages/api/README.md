@@ -4,11 +4,12 @@ Contract-first mock API layer for the template monorepo.
 
 ## Purpose
 
-`openapi.yaml` is the single source of truth for the dashboard's API. This package turns that contract into three artifacts:
+`openapi.yaml` is the single source of truth for the dashboard's API. This package turns that contract into four artifacts:
 
 1. **MSW handlers** — a stateful mock backend (in-memory via `@msw/data`) that serves the API in the browser and in Node smoke tests.
 2. **TypeScript types** — client types generated into `src/generated/api.d.ts` via `openapi-typescript`.
 3. **Framework-free business logic** — the auth/service layer shared by the mock handlers and the client auth provider.
+4. **Zod schemas and collections** — record schemas and the seeded `@msw/data` collections that back the handlers.
 
 ## Structure
 
@@ -24,12 +25,18 @@ packages/api/
 │   ├── live-events.ts         # Browser- and Node-safe Live event bus
 │   ├── live-handlers.ts       # MSW SSE handler + mock activity loop (browser-only)
 │   ├── collections.ts         # Zod schemas + @msw/data collections + seeding
+│   ├── schemas.ts             # Request/response Zod schemas shared with the app
+│   ├── dates.ts               # OpenAPI date parsing/normalization over date-utils
 │   ├── policy.ts              # Browser-safe System Role ids and predicates
 │   ├── system-roles.json      # System Role ids shared with non-TS tooling
 │   ├── auth.ts                # Mock bearer token sign/verify
 │   └── generated/api.d.ts     # Generated client types (from openapi.yaml)
 ├── test/
 │   ├── smoke.test.ts          # End-to-end API smoke tests (MSW node server)
+│   ├── schema.test.ts         # Zod schema and request-parsing tests
+│   ├── policy.test.ts         # System Role policy tests
+│   ├── dates.test.ts          # Date boundary tests
+│   ├── dashboard.test.ts      # Task-summary aggregation tests
 │   └── types.test.ts          # Compile-time checks of the generated types
 ├── package.json
 ├── tsconfig.json
@@ -124,7 +131,8 @@ import type { AuthResponseBody, PublicUser } from "@workspace/api/service"
 
 ## Demo accounts
 
-The store seeds three accounts (`ensureSeedUsers` / `seedDb`):
+The store seeds three accounts (`ensureSeedUsers` / `seedDb`) and eight Roles
+(`ensureSeedRoles`: the `admin` and `member` System Roles plus six demo Roles):
 
 | Email                | Password     | Roles               |
 | -------------------- | ------------ | ------------------- |
@@ -136,23 +144,42 @@ Tokens are mock bearer tokens (prefixed `mock.`) that round-trip the user id and
 
 ## API surface
 
-All routes are under `/api` and use bearer auth unless noted.
+In the browser mock, handlers are mounted under `/api` (the `apps/web` default
+when `VITE_API_URL` is unset). The OpenAPI `servers` entry advertises
+`/api/v1` for the real backend. All routes use bearer auth unless noted.
 
-| Method | Path               | Auth           | Description                                    |
-| ------ | ------------------ | -------------- | ---------------------------------------------- |
-| POST   | `/auth/register`   | —              | Register; `201`, `409` on duplicate email      |
-| POST   | `/auth/login`      | —              | Log in with email + password                   |
-| POST   | `/auth/refresh`    | —              | Exchange a refresh token for an access token   |
-| POST   | `/auth/logout`     | bearer         | `204`                                          |
-| GET    | `/users`           | bearer         | List users (passwords stripped)                |
-| PUT    | `/users/:id/roles` | admin          | Replace a user's Role set                      |
-| DELETE | `/users/:id`       | admin          | Delete a user                                  |
-| GET    | `/tasks`           | bearer         | List tasks with filters, sort, and pagination  |
-| POST   | `/tasks`           | bearer         | Create a task (assigned to the caller)         |
-| PATCH  | `/tasks/bulk`      | bearer         | Update several tasks; per-id failures reported |
-| PATCH  | `/tasks/:id`       | owner or admin | Update a task                                  |
-| DELETE | `/tasks/:id`       | owner or admin | Delete a task                                  |
-| PUT    | `/password`        | bearer         | Change the caller's password                   |
+| Method | Path                    | Auth           | Description                                         |
+| ------ | ----------------------- | -------------- | --------------------------------------------------- |
+| POST   | `/auth/register`        | —              | Register; `201`, `409` on duplicate email           |
+| POST   | `/auth/login`           | —              | Log in with email + password                        |
+| POST   | `/auth/google`          | —              | Exchange a Google ID token for an access token      |
+| POST   | `/auth/refresh`         | —              | Exchange a refresh token for an access token        |
+| POST   | `/auth/logout`          | bearer         | `204`                                               |
+| POST   | `/auth/forgot-password` | —              | Request a reset link; always `202`                  |
+| POST   | `/auth/reset-password`  | —              | Consume a Reset token and set a new password; `204` |
+| GET    | `/events`               | `access_token` | SSE stream of Live events (`resources/tasks`)       |
+| GET    | `/users`                | bearer         | List users (passwords stripped)                     |
+| GET    | `/users/me`             | bearer         | Get the caller's Profile                            |
+| PATCH  | `/users/me`             | bearer         | Update the caller's name                            |
+| PUT    | `/users/:id/roles`      | admin          | Replace a user's Role set                           |
+| DELETE | `/users/:id`            | admin          | Delete a user                                       |
+| GET    | `/tasks`                | bearer         | List tasks with filters, sort, and pagination       |
+| GET    | `/tasks/:id`            | bearer         | Get a task                                          |
+| POST   | `/tasks`                | bearer         | Create a task (assigned to the caller)              |
+| PATCH  | `/tasks/bulk`           | bearer         | Update several tasks; per-id failures reported      |
+| POST   | `/tasks/import`         | admin          | Preview or apply a Task CSV import                  |
+| GET    | `/tasks/export`         | bearer         | Export the filtered task view as CSV                |
+| PATCH  | `/tasks/:id`            | owner or admin | Update a task                                       |
+| DELETE | `/tasks/:id`            | owner or admin | Delete a task                                       |
+| GET    | `/roles`                | bearer         | List roles with filters, sort, and pagination       |
+| GET    | `/roles/:id`            | bearer         | Get a role                                          |
+| POST   | `/roles`                | admin          | Create a role                                       |
+| PATCH  | `/roles/bulk`           | admin          | Update several roles; per-id failures reported      |
+| POST   | `/roles/bulk-delete`    | admin          | Delete several roles; per-id failures reported      |
+| PATCH  | `/roles/:id`            | admin          | Update a role                                       |
+| DELETE | `/roles/:id`            | admin          | Delete a role (System Roles are protected)          |
+| GET    | `/dashboard/summary`    | bearer         | Task summary aggregate for the Dashboard            |
+| PUT    | `/password`             | bearer         | Change the caller's password                        |
 
 `GET /tasks` accepts `q`, `status`, `priority`, `assigneeId` (or the literal `"unassigned"`), `dueDate_gte`, `dueDate_lte`, `_start`, `_end`, `_sort`, and `_order`. Sortable fields are `title`, `status`, `priority`, and `dueDate`. Responses include an `x-total-count` header.
 

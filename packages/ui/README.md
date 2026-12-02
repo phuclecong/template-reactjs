@@ -57,7 +57,7 @@ These support the vendored primitives without editing them.
   verbatim.
 - **`src/lib/sonner.ts`** — re-exports `toast` from `sonner`. The vendored
   `sonner.tsx` primitive exports only `Toaster` and no longer overrides the
-  app's `position`; the app mounts `<Toaster position="bottom-right" …>`.
+  app's `position`; the app mounts `<Toaster position="top-right" …>`.
 - **`src/hooks/use-mobile.ts`** — deliberate deviation from the registry: it
   reports mobile when the viewport is narrow **or** the primary pointer is
   coarse, so wide touch devices get the sheet layout. Re-adding the components
@@ -94,7 +94,8 @@ description?, confirmLabel, cancelLabel, tone?, loading?, onConfirm }`. It
 `apps/web`**. This is enforced by `no-restricted-imports` in
 `packages/ui/eslint.config.js` (and by the fact that `@/` — the app alias —
 does not resolve here). Feature components that compose the primitives live in
-`apps/web/components`.
+`apps/web/src/pages/<feature>/components`, and cross-cutting shell pieces in
+`apps/web/src/components`.
 
 ## Adding a primitive
 

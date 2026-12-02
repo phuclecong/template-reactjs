@@ -17,7 +17,7 @@ import { applyPersistedLocale } from "@/utils/i18n"
  * Single Refine backbone (ADR-0002): every cross-cutting provider is wired
  * here — data, live, auth, access-control, notifications, i18n, and audit-log.
  * Routes render as children inside `<Refine>` so the hooks resolve their
- * context. The live provider is inert until a page subscribes (ADR-0020).
+ * context. The live provider is inert until a page subscribes (ADR-0027).
  *
  * Children render immediately. Transports start the mock worker lazily on the
  * first `/api` request (`@/utils/mock-worker`), never as a startup gate, so
