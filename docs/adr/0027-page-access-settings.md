@@ -1,6 +1,6 @@
 # Page access settings replace resource-level Role authorization
 
-**Status**: accepted
+**Status**: accepted; the closed five-Page set, the static registry, and the Administrator-only `/pages` gate are superseded by ADR-0028
 
 Every Page previously had no access settings of its own: `ProtectedRoute` checked authentication only, the sidebar showed every link to every signed-in User, and authorization lived in the resource/action policy of `accessControlProvider` and the API (Administrator everything; member-equivalent otherwise). The requirement is that each Page carries its own access settings — a Page admin, public/private access mode, and view/edit permissions for Users and Roles. This ADR makes **Page access settings the page-level authority** and leaves per-record invariants (task ownership, the last Administrator, password rules) in the API.
 
@@ -64,3 +64,4 @@ A `pages` collection (Zod record, seeded idempotently alongside the existing see
 - Auxiliary catalogue reads widen read access across Pages: Tasks view can read the User catalogue, and Users view can read the Role catalogue. This is deliberate; dedicated lookup projections would avoid it.
 - New contract paths (`/pages`, `/pages/{id}`), a new mock collection, the client access query, the dialog, `/pages`, and the No-access page all need tests; the API remains fail-closed.
 - The brief's words map to the glossary as: Page owner → Page admin, Page grant → Page permission, Page visibility → Page access mode.
+- **Superseded in part by ADR-0028**: Pages are data-driven. The closed five-Page set, the static registry, and the Administrator-only `/pages` gate no longer apply; the Page access settings in this ADR otherwise stand.

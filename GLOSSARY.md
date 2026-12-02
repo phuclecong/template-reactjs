@@ -9,7 +9,7 @@ The persistent frame around every authenticated page: navigation, identity, and 
 _Avoid_: Dashboard (for this sense), layout, chrome
 
 **Dashboard**:
-The authenticated home page that summarizes Task activity.
+A Custom Page that summarizes Task activity and is seeded as the Home Page.
 _Avoid_: Overview, home, admin panel
 
 **Task**:
@@ -75,8 +75,40 @@ _Avoid_: Batch pipeline, bulk flow
 ### Page access
 
 **Page**:
-A top-level destination in the App shell whose access is administered: Dashboard, Tasks, Users, Roles, or Settings. Paths nested under a Page belong to it; Profile and the authentication pages are not Pages.
+A top-level destination in the App shell whose definition and access are stored in the database. A Page is either a System Page or a Custom Page; paths nested under it belong to it, and Profile and the authentication pages are not Pages.
 _Avoid_: Screen, view, route, section
+
+**System Page**:
+A seeded Page the application depends on — Users, Roles, or Settings. A System Page is always published and cannot be deleted or unpublished.
+_Avoid_: Built-in page, core page
+
+**Custom Page**:
+A Page that is not a System Page: seeded by the template (Dashboard, Tasks) or created from `/pages`. A Custom Page may be unpublished and deleted.
+_Avoid_: User page, dynamic page
+
+**Page definition**:
+The database record that owns a Page's slug, titles, description, icon, navigation placement, lifecycle status, Home membership, and access settings. It is the source of truth for whether the Page exists; the Page component supplies its implementation.
+_Avoid_: Page record, page row, page config
+
+**Page component**:
+The build-time module at `apps/web/src/pages/[slug]/index.tsx` that renders a Custom Page. A Custom Page cannot be published without one.
+_Avoid_: Page view, page implementation
+
+**Page manifest**:
+The `page.config.ts` module beside a Custom Page's component that declares the API endpoints whose access the Page grants. System Pages declare their endpoint guards in code instead.
+_Avoid_: Endpoint config, page routes
+
+**Draft Page**:
+A Custom Page that has not been published: absent from navigation and reachable only by its Administrators and Page admins.
+_Avoid_: Unpublished Page, inactive Page
+
+**Published Page**:
+A Custom Page whose Page definition is `published`: routable and eligible for navigation, subject to Page access.
+_Avoid_: Live Page, active Page
+
+**Home Page**:
+The Page that `/` resolves to; exactly one Page is the Home Page at a time. If the caller cannot view it, home falls back to the first accessible Published Page in navigation order.
+_Avoid_: Landing page, default page, start page
 
 **No-access page**:
 The in-shell surface shown when a User opens a Page they may not view; it is not a Page.
@@ -91,7 +123,7 @@ Whether a Page is `public` — any User may view and edit it — or `private` �
 _Avoid_: Page visibility, visibility, sharing, access level
 
 **Page admin**:
-A User or Role that administers a Page's access settings and has full view and edit access to it; a Page has one or more Page admins. A Page admin need not be an Administrator.
+A User or Role that administers a Page's definition and access settings and has full view and edit access to it; a Page has one or more Page admins. A Page admin need not be an Administrator.
 _Avoid_: Page owner, owner, page administrator
 
 **Page permission**:
