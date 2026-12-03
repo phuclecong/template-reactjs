@@ -1,5 +1,7 @@
 # React monorepo template
 
+[Understanding this repository](./docs/understanding-this-repository/README.md)
+
 A runnable reference app — a live Dashboard plus Tasks, Users, Roles, Profile,
 and Settings pages — built on Refine + React Router 7 + React 19 + Vite +
 TypeScript + Tailwind/shadcn. The backend is mocked from a contract-first
